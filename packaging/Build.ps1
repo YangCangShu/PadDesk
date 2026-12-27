@@ -69,7 +69,8 @@ try {
     Write-PadDeskArchive $runZip $portable $distribution 'PadDesk'
     $sources = @(Get-Item -LiteralPath 'Directory.Build.props','PadDesk.slnx','README.md','.gitignore','.gitattributes' -Force) +
         @(Get-ChildItem -LiteralPath 'src','tests','docs','packaging' -Recurse -File |
-            Where-Object { $_.FullName -notmatch '[\\/](bin|obj|artifacts)[\\/]' -and $_.Extension -in '.cs','.csproj','.manifest','.xaml','.ico','.ps1','.html','.md' })
+            Where-Object { [System.IO.Path]::GetRelativePath($root,$_.FullName) -notmatch '[\\/](bin|obj|artifacts)[\\/]' -and $_.Extension -in '.cs','.csproj','.manifest','.xaml','.ico','.ps1','.html','.md' })
+    if ('.csproj' -notin $sources.Extension -or '.cs' -notin $sources.Extension) { throw 'Incomplete source archive inputs' }
     Write-PadDeskArchive $srcZip $root $sources 'PadDesk'
     $hashes = Get-FileHash -LiteralPath $runZip,$srcZip,(Join-Path $portable 'PadDesk.exe') -Algorithm SHA256
     $hashes | ForEach-Object { $_.Hash.ToLowerInvariant() + '  ' + [System.IO.Path]::GetRelativePath($artifacts,$_.Path).Replace('\','/') } |
