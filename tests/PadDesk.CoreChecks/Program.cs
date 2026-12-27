@@ -10,6 +10,19 @@ internal static class Program
     {
         try
         {
+            var defaults = new Settings();
+            Assert(!defaults.General.ShowManualStart && defaults.General.SayItCompatibility &&
+                defaults.General.Language == InterfaceLanguage.System && defaults.General.Placement == null);
+            Assert(defaults.Current.Left is { Speed: 1500, DeadZone: .01f } &&
+                defaults.Current.Right is { Speed: 3800, DeadZone: .01f });
+            Run("Default click sharing, F, Enter and F13", (m, o) =>
+            {
+                m.Step(new(A), .1); m.Step(new(A, 1), .2); m.Step(new(0, 1), .3);
+                o.Expect("Left+"); m.Step(default, .4); o.Expect("Left-");
+                m.Step(new(X), .5); m.Step(new(X), 1.2); m.Step(default, 1.3);
+                m.Step(new(View), 1.4); m.Step(default, 1.5); m.Step(new(Menu), 1.6); m.Step(default, 1.7);
+                o.Expect("70+", "70-", "13+", "13-", "124+", "124-");
+            });
             Run("Neutral gate and complete mouse Down/Hold/Up", (m, o) =>
             {
                 m.Reset();
@@ -21,20 +34,20 @@ internal static class Program
             });
             Run("Idle ticks keep time and never suppress the first press or final release", (m, o) =>
             {
-                var drift = new PadFrame(0, Left: new(.08f, .04f), Right: new(-.03f, .06f));
+                var drift = new PadFrame(0, Left: new(.008f, .004f), Right: new(-.003f, .006f));
                 for (int i = 1; i <= 500; i++) m.Step(drift, i * .012);
                 Assert(m.IsIdle && o.X == 0 && o.Y == 0);
                 var drag = new PadFrame(0, 1, Right: Vector2.UnitX);
                 m.Step(drag, 6.012);
-                Assert(!m.IsIdle && o.X is 47 or 48);
+                Assert(!m.IsIdle && o.X is 45 or 46);
                 int first = o.X;
                 for (int i = 1; i <= 100; i++) m.Step(drag, 6.012 + i * .004);
-                Assert(o.X - first is >= 1599 and <= 1601);
+                Assert(o.X - first is >= 1519 and <= 1521);
                 m.Step(default, 6.416); m.Step(default, 6.420);
                 o.Expect("Left+", "Left-");
                 Assert(m.IsIdle);
-                m.Step(new(X), 7); m.Step(new(X), 7.51); m.Step(default, 7.52);
-                o.Expect("8+", "8+", "8-");
+                m.Step(new(Left), 7); m.Step(new(Left), 7.51); m.Step(default, 7.52);
+                o.Expect("37+", "37+", "37-");
                 m.Reset();
                 Assert(!m.IsIdle && m.WaitingForNeutral);
             });
@@ -70,7 +83,7 @@ internal static class Program
                 var held = new PadFrame(0, Left: Vector2.UnitX);
                 for (int i=0; i<100; i++) m.Step(held, i * .01);
                 Assert(m.BlockedSticks == LeftStick && o.X == 0);
-                m.Step(held with { Right = Vector2.UnitY, Buttons = A }, 1);
+                m.Step(held with { Right = Vector2.UnitY, Buttons = View }, 1);
                 m.Step(held, 1.01);
                 o.Expect("13+", "13-");
                 Assert(o.X == 0 && o.Y < 0);
@@ -105,13 +118,15 @@ internal static class Program
                 o.Expect("Left+", "Right+", "Right-", "Left-");
                 m.Step(new(A), 1); o.Expect();
             });
+            var backspace = new Profile();
+            Remap.Apply(backspace, X, new(X, Output.Key(8)), CollisionChoice.Replace);
             Run("Key hold and per-key repeat", (m, o) =>
             {
-                m.Step(new(A), .2); m.Step(new(A), 1); m.Step(default, 1.2);
+                m.Step(new(View), .2); m.Step(new(View), 1); m.Step(default, 1.2);
                 o.Expect("13+", "13-");
                 m.Step(new(X), 2); m.Step(new(X), 2.51); m.Step(new(X), 2.56); m.Step(default, 2.6);
                 o.Expect("8+", "8+", "8+", "8-");
-            });
+            }, backspace);
             var alt = new Profile();
             Remap.Apply(alt, Menu, new(Menu, Output.Key(0xA5)), CollisionChoice.Replace);
             Remap.Apply(alt, View, new(View, Output.Key(0xA4)), CollisionChoice.Replace);
@@ -139,7 +154,7 @@ internal static class Program
                 m.Step(new(A), .1); m.Step(new(A | B), .145); m.Step(new(B), .20); m.Step(default, .25);
                 o.Expect("17+", "67+", "67-", "17-");
                 m.Step(new(B), .3); m.Step(default, .32); o.Expect("27+", "27-");
-                m.Step(new(A), .4); m.Step(new(A), .48); o.Expect("13+"); m.Step(default, .6); o.Expect("13-");
+                m.Step(new(A), .4); m.Step(new(A), .48); o.Expect("Left+"); m.Step(default, .6); o.Expect("Left-");
                 m.Step(new(B), .7); m.Reset(); o.Expect();
             }, chord);
             Remap.Apply(profile, A, new(A, Output.Key(18, 65)), CollisionChoice.Replace);
@@ -253,15 +268,15 @@ internal static class Program
             Run("One second full right stick and diagonal cap", (m, o) =>
             {
                 for (int i = 1; i <= 250; i++) m.Step(new(0, Right: Vector2.UnitX), i * .004);
-                Assert(o.X is 3999 or 4000); int original = o.X;
+                Assert(o.X is 3799 or 3800); int original = o.X;
                 for (int i = 1; i <= 250; i++) m.Step(new(0, Left: Vector2.One, Right: Vector2.One), 1 + i * .004);
-                Assert(Math.Abs(Math.Sqrt(Math.Pow(o.X - original, 2) + Math.Pow(o.Y, 2)) - 4000) < 3);
+                Assert(Math.Abs(Math.Sqrt(Math.Pow(o.X - original, 2) + Math.Pow(o.Y, 2)) - 3800) < 3);
             });
             Run("Dead zone, subpixel accumulation and opposite axis", (m, o) =>
             {
-                for (int i = 1; i <= 500; i++) m.Step(new(0, Left: new(.15f, .15f)), i * .004);
+                for (int i = 1; i <= 500; i++) m.Step(new(0, Left: new(.006f, .006f)), i * .004);
                 Assert(o.X == 0 && o.Y == 0);
-                for (int i = 1; i <= 500; i++) m.Step(new(0, Left: new(.26f, 0)), 2 + i * .004);
+                for (int i = 1; i <= 500; i++) m.Step(new(0, Left: new(.055f, 0)), 2 + i * .004);
                 Assert(o.X is >= 5 and <= 7 && o.Y == 0);
             });
             Run("Feature switches and remapped analog axis", (m, o) =>
@@ -299,7 +314,7 @@ internal static class Program
             store.Save(s); s.Current.Left.Speed = 2200; store.Save(s);
             Assert(store.Load(out var warning).Current.Left.Speed == 2200 && warning == null);
             File.WriteAllText(store.FileName, "bad data");
-            Assert(store.Load(out warning).Current.Left.Speed == 1200 && warning != null);
+            Assert(store.Load(out warning).Current.Left.Speed == 1500 && warning != null);
             var export = Path.Combine(directory, "test.json");
             SettingsStore.Export(export, s.Current);
             var p = SettingsStore.Import(export);
@@ -309,7 +324,7 @@ internal static class Program
             var a = p.Bindings.Single(r => r.Source == A);
             Remap.Apply(p, A, a with { Source = B }, CollisionChoice.Swap);
             Assert(p.Bindings.Single(r => r.Source == A).Target.SameAs(Output.Key(27)));
-            Assert(p.Bindings.Single(r => r.Source == B).Target.SameAs(Output.Key(13)));
+            Assert(p.Bindings.Single(r => r.Source == B).Target.SameAs(Output.Mouse(MouseKey.Left)));
             Remap.Apply(p, B, a, CollisionChoice.Cancel); Assert(p.Bindings.Count == defaults);
             Remap.Apply(p, B, a, CollisionChoice.Replace); Assert(p.Bindings.Count == defaults - 1);
             s.Version = 1;

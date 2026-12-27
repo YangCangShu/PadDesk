@@ -53,6 +53,12 @@ internal static class Program
         var entries = new List<TaskEntry> { new("App.A", "A", 1, 1), new("App.B", "B", 2, 2) };
         var matches = WindowGroups.Match(entries, [new(1, "App.A", "", ""), new(2, "App.B", "", ""), new(3, "App.B", "", "")]);
         Check(matches[0].Windows.Count == 1 && matches[1].Windows.Count == 2, "taskbar grouping");
+        Ui.SetLanguage(InterfaceLanguage.English);
+        Check(ActionLibrary.Bound(new Profile(), PadKey.A) == "Left click" &&
+            ActionLibrary.All.Any(e => e.Category == "Features" && e.Title == "Focus input") &&
+            Ui.PadLabel(PadKey.RB | PadKey.RightStick) == "RB + Right stick", "English bindings and categories");
+        Ui.SetLanguage(InterfaceLanguage.Chinese);
+        Check(ActionLibrary.All.Any(e => e.Category == "增强" && e.Title == "聚焦输入框"), "switch back to Chinese");
         TestWorker();
         TestReconfigure();
         TestIdleSampling();
@@ -76,7 +82,7 @@ internal static class Program
         Check(ActionLibrary.All.Any(e => e.Shortcut == "F13" && e.Output.SameAs(Output.Key(124))) &&
             ActionLibrary.All.Any(e => e.Shortcut == "F24"), "F13 through F24 are selectable");
         var settings = new Settings();
-        Check(!settings.General.SayItCompatibility, "keyboard bridge is opt-in");
+        Check(settings.General.SayItCompatibility, "SayIt compatibility is enabled by default");
         settings.General.AutoReconnect = false;
         settings.General.SayItCompatibility = true;
         Remap.Apply(settings.Current, PadKey.Menu, new(PadKey.Menu, Output.Key(124)), CollisionChoice.Replace);
@@ -126,12 +132,12 @@ internal static class Program
     static void TestOverview()
     {
         var profile = new Profile();
-        var original = new InputSnapshot(0, new(0, .04f, .08f, new(.1f, .05f), new(.07f, -.03f)),
+        var original = new InputSnapshot(0, new(0, .04f, .08f, new(.006f, .005f), new(.007f, -.003f)),
             0, Battery.Full, false, false, false);
         var shown = original.ForOverview(profile);
-        Check(shown.Frame == default && original.Frame.Left.X == .1f, "dashboard filters noise without changing raw capture");
+        Check(shown.Frame == default && original.Frame.Left.X == .006f, "dashboard filters noise without changing raw capture");
         profile.Left.DeadZone = .01f;
-        var offset = original with { LeftFloor = .15f };
+        var offset = original with { Frame = new(0, Left: new(.1f, 0)), LeftFloor = .15f };
         Check(offset.ForOverview(profile).Frame.Left == Vector2.Zero, "dashboard respects temporary rest compensation");
         var held = original with { Buttons = PadKey.A | PadKey.LT, Frame = new(PadKey.A, .6f, Right: Vector2.UnitX) };
         Check(held.ForOverview(profile) == held, "active movement, triggers and buttons stay visible");
@@ -198,7 +204,7 @@ internal static class Program
         int frames = 0, notices = 0, active = 0;
         bool Read(int slot, out PadFrame state)
         {
-            float noise = (Interlocked.Increment(ref frames) % 10) * .01f;
+            float noise = (Interlocked.Increment(ref frames) % 10) * .001f;
             state = new(0, Right: Volatile.Read(ref active) != 0 ? Vector2.UnitX : new(noise, 0));
             return true;
         }
@@ -223,6 +229,7 @@ internal static class Program
     static void TestReconfigure()
     {
         var settings = new Settings();
+        settings.Current.Left.DeadZone = settings.Current.Right.DeadZone = .2f;
         int pushed = 0;
         bool Read(int slot, out PadFrame frame)
         {

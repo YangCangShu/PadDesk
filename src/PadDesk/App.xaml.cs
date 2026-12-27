@@ -79,6 +79,7 @@ internal sealed class DeskSession : IDisposable
     public DeskSession(Settings settings, SettingsStore store)
     {
         this.store = store; Settings = settings; Log.Verbose = settings.General.VerboseLog;
+        Ui.SetLanguage(settings.General.Language);
         saveTimer.Tick += (_, _) => Save();
     }
     public void Start(bool auto, string? warning)
@@ -156,6 +157,7 @@ internal sealed class DeskSession : IDisposable
     }
     public void Apply(bool engine = true, bool rebuild = true)
     {
+        Ui.SetLanguage(Settings.General.Language);
         Log.Verbose = Settings.General.VerboseLog;
         if (engine)
         {
@@ -205,21 +207,21 @@ internal sealed class DeskSession : IDisposable
             tray.DoubleClick += (_, _) => Show();
         }
         var menu = new WinForms.ContextMenuStrip { ShowImageMargin = true };
-        menu.Items.Add("打开 PadDesk", null, (_, _) => Show());
-        var toggle = new WinForms.ToolStripMenuItem("启用映射") { Checked = Settings.General.Enabled };
+        menu.Items.Add(Ui.T("打开 PadDesk", "Open PadDesk"), null, (_, _) => Show());
+        var toggle = new WinForms.ToolStripMenuItem(Ui.T("启用映射", "Enable mapping")) { Checked = Settings.General.Enabled };
         toggle.Click += (_, _) => dispatcher.BeginInvoke(() => SetEnabled(!Settings.General.Enabled));
         menu.Items.Add(toggle);
-        var schemes = new WinForms.ToolStripMenuItem("切换方案");
+        var schemes = new WinForms.ToolStripMenuItem(Ui.T("切换方案", "Profiles"));
         for (int i = 0; i < Settings.Profiles.Count; i++)
         {
             int n = i;
-            var item = new WinForms.ToolStripMenuItem(Settings.Profiles[i].Name.Replace("&", "&&")) { Checked = n == Settings.Selected };
+            var item = new WinForms.ToolStripMenuItem(Ui.ProfileLabel(Settings.Profiles[i]).Replace("&", "&&")) { Checked = n == Settings.Selected };
             item.Click += (_, _) => dispatcher.BeginInvoke(() => SwitchProfile(n));
             schemes.DropDownItems.Add(item);
         }
         menu.Items.Add(schemes);
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("退出 PadDesk", null, (_, _) => dispatcher.BeginInvoke(Exit));
+        menu.Items.Add(Ui.T("退出 PadDesk", "Exit PadDesk"), null, (_, _) => dispatcher.BeginInvoke(Exit));
         var old = tray.ContextMenuStrip; tray.ContextMenuStrip = menu; old?.Dispose();
         UpdateTip(Status);
     }
@@ -227,7 +229,7 @@ internal sealed class DeskSession : IDisposable
     {
         if (tray == null) return;
         tray.Text = !Settings.General.TrayDetails ? "PadDesk" :
-            $"PadDesk · {(Settings.General.Enabled ? "映射开启" : "映射关闭")}\n{(s.Connected ? $"Xbox 手柄 · 电量 {XInput.Describe(s.Battery)}" : "手柄未连接")}";
+            $"PadDesk · {(Settings.General.Enabled ? Ui.T("映射开启", "Mapping on") : Ui.T("映射关闭", "Mapping off"))}\n{(s.Connected ? Ui.T("Xbox 手柄 · 电量 ", "Xbox · Battery ") + XInput.Describe(s.Battery) : Ui.T("手柄未连接", "Disconnected"))}";
     }
     // The input thread never waits on WPF or fills its queue with stale frames.
     void QueueUpdate()

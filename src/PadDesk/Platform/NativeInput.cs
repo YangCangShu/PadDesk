@@ -42,13 +42,13 @@ internal static class XInput
     }
     public static string Describe(Battery power) => power switch
     {
-        Battery.Critical => "极低",
-        Battery.Low => "低",
-        Battery.Medium => "中",
-        Battery.Full => "满",
-        Battery.Wired => "有线供电",
-        Battery.Unknown => "未知",
-        _ => "未连接"
+        Battery.Critical => Ui.T("极低", "Critical"),
+        Battery.Low => Ui.T("低", "Low"),
+        Battery.Medium => Ui.T("中", "Medium"),
+        Battery.Full => Ui.T("满", "Full"),
+        Battery.Wired => Ui.T("有线供电", "Wired"),
+        Battery.Unknown => Ui.T("未知", "Unknown"),
+        _ => Ui.T("未连接", "Offline")
     };
 }
 

@@ -103,8 +103,8 @@ public sealed record Output
 public sealed record Mapping(PadKey Source, Output Target, bool Enabled = true);
 public sealed class StickSettings
 {
-    public int Speed { get; set; } = 1200;
-    public float DeadZone { get; set; } = 0.22f;
+    public int Speed { get; set; } = 1500;
+    public float DeadZone { get; set; } = .01f;
     public float Exponent { get; set; } = 2;
     public bool Dynamic { get; set; } = true;
     public int SmoothingMs { get; set; } = 0;
@@ -149,7 +149,7 @@ public sealed class Profile
 {
     public string Name { get; set; } = "桌面默认";
     public StickSettings Left { get; set; } = new();
-    public StickSettings Right { get; set; } = new() { Speed = 4000, DeadZone = .2f };
+    public StickSettings Right { get; set; } = new() { Speed = 3800 };
     public float TriggerDown { get; set; } = .24f;
     public float TriggerUp { get; set; } = .12f;
     public int WheelSpeed { get; set; } = 14;
@@ -163,10 +163,10 @@ public sealed class Profile
         new(PadKey.LeftStick, Output.System(ActionKind.Pointer)),
         new(PadKey.RightStick, Output.System(ActionKind.Pointer)),
         new(PadKey.LT, Output.Mouse(MouseKey.Left)), new(PadKey.RT, Output.Mouse(MouseKey.Right)),
-        new(PadKey.A, Output.Key(13)), new(PadKey.B, Output.Key(27)), new(PadKey.X, Output.Key(8)),
+        new(PadKey.A, Output.Mouse(MouseKey.Left)), new(PadKey.B, Output.Key(27)), new(PadKey.X, Output.Key(70)),
         new(PadKey.Y, Output.Key(32)), new(PadKey.Up, Output.Key(38)), new(PadKey.Down, Output.Key(40)),
         new(PadKey.Left, Output.Key(37)), new(PadKey.Right, Output.Key(39)),
-        new(PadKey.View, Output.Mouse(MouseKey.Back)), new(PadKey.Menu, Output.Mouse(MouseKey.Forward)),
+        new(PadKey.View, Output.Key(13)), new(PadKey.Menu, Output.Key(124)),
         new(PadKey.L3, Output.System(ActionKind.FocusEditor)), new(PadKey.R3, Output.Key(0x12, 13)),
         new(PadKey.LB, Output.System(ActionKind.WindowPicker)),
         new(PadKey.LB | PadKey.Left, Output.System(ActionKind.PreviousTab)),

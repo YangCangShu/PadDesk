@@ -47,14 +47,14 @@ internal sealed class ControllerView : FrameworkElement
         MouseMove += (_, e) => Change(Hit(e.GetPosition(this)));
         MouseLeave += (_, _) => Change(None);
         MouseLeftButtonUp += (_, e) => { var k = Hit(e.GetPosition(this)); if (k != None) edit(k); };
-        this.Named("手柄示意图，点击按键更改绑定");
+        this.Named(Ui.T("手柄示意图，点击按键更改绑定", "Controller. Select a button to remap it."));
     }
     public Viewbox Visual(double max = 364) => new() { Child = this, MaxHeight = max, Stretch = Stretch.Uniform };
     void Change(PadKey key)
     {
         if (key == hover) return;
         hover = key; Cursor = key == None ? Cursors.Arrow : Cursors.Hand;
-        ToolTip = key == None ? null : Pad.Name(key) + "  ·  " + ActionLibrary.Bound(profile, key) + "    点击改键";
+        ToolTip = key == None ? null : Ui.PadLabel(key) + "  ·  " + ActionLibrary.Bound(profile, key) + Ui.T("    点击改键", "    Click to edit");
         InvalidateVisual();
     }
     PadKey Hit(Point p)
@@ -71,7 +71,7 @@ internal sealed class ControllerView : FrameworkElement
     bool Lit(PadKey key) => hover == key || (active & key) != 0;
     void TextAt(DrawingContext d, string text, double x, double y, double size, string color, bool bold = false, double max = 200)
     {
-        var f = new FormattedText(text, CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight,
+        var f = new FormattedText(text, CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "zh-CN"), FlowDirection.LeftToRight,
             bold ? Bold : Regular, size, Paint(color), VisualTreeHelper.GetDpi(this).PixelsPerDip)
         { MaxTextWidth = max, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center };
         d.DrawText(f, new(x - max / 2, y - f.Height / 2));
@@ -111,10 +111,10 @@ internal sealed class ControllerView : FrameworkElement
         double x = right ? 535 : 305;
         var trigger = new Rect(x - 29, 17 + val * 7, 58, 52);
         d.DrawRoundedRectangle(Lit(t) ? Paint("Accent") : Trigger, Stroke("#262938"), trigger, 19, 19);
-        TextAt(d, Pad.Name(t), x, 33 + val * 7, 12.5, "#F2F3FF", true);
+        TextAt(d, Ui.PadLabel(t), x, 33 + val * 7, 12.5, "#F2F3FF", true);
         var shoulder = new Rect(x - 46, 48, 92, 42);
         d.DrawRoundedRectangle(Lit(b) ? Paint("Accent") : Trigger, Stroke("#191B27"), shoulder, 20, 20);
-        TextAt(d, Pad.Name(b), x, 57.5, 11.5, "#F2F3FF", true);
+        TextAt(d, Ui.PadLabel(b), x, 57.5, 11.5, "#F2F3FF", true);
         regions.Add((b, new Rect(x - 47, 48, 94, 34)));
         regions.Add((t, new Rect(x - 31, 12, 62, 36)));
     }

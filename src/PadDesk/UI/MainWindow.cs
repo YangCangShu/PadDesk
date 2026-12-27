@@ -15,6 +15,7 @@ internal sealed partial class MainWindow : Window
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly ScrollViewer body = Scroll(new Grid());
     readonly Grid root = new();
+    readonly StackPanel caption = new() { Orientation = Orientation.Horizontal };
     readonly ContentControl rail = new(), header = new();
     readonly Border toast = Box(new Grid(), "Ink", 10, 14, false);
     readonly List<Action<InputSnapshot>> updates = [];
@@ -22,7 +23,7 @@ internal sealed partial class MainWindow : Window
     InputSnapshot? last;
     TextBlock? deviceText, deviceCaption;
     FrameworkElement? deviceDot;
-    static readonly (string Title, string Description, string Glyph)[] Pages =
+    static readonly (string Title, string Description, string Glyph)[] ChinesePages =
     [
         ("控制台","查看手柄状态，点击图中按键即可修改绑定。","\uE80F"),
         ("按键映射","从手柄按键或电脑快捷键开始，双向设置绑定。","\uE765"),
@@ -30,6 +31,15 @@ internal sealed partial class MainWindow : Window
         ("增强功能","管理窗口切换、输入框聚焦和滚轮操作。","\uEA86"),
         ("常规设置","管理启动、托盘、通知和本地方案。","\uE713")
     ];
+    static readonly (string Title, string Description, string Glyph)[] EnglishPages =
+    [
+        ("Dashboard", "Select a button on the controller to edit its binding.", "\uE80F"),
+        ("Bindings", "Start with a button or a shortcut.", "\uE765"),
+        ("Stick tuning", "Adjust pointer speed and dead zones.", "\uE9D9"),
+        ("Features", "Configure switching, focus and scrolling.", "\uEA86"),
+        ("Settings", "Manage profiles, startup and appearance.", "\uE713")
+    ];
+    static (string Title, string Description, string Glyph)[] Pages => English ? EnglishPages : ChinesePages;
 
     public MainWindow(DeskSession session)
     {
@@ -37,7 +47,7 @@ internal sealed partial class MainWindow : Window
         Style = (Style)Application.Current.FindResource(typeof(Window));
         Title = "PadDesk";
         Icon = Logo(48).Source;
-        Width = 1180; Height = 838; MinWidth = 940; MinHeight = 646;
+        Width = 1180; Height = 884; MinWidth = 940; MinHeight = 646;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24); Height = Math.Min(Height, SystemParameters.WorkArea.Height - 26);
         if (Prefs.RememberBounds && Prefs.Placement is { } p && IsVisiblePlacement(p))
@@ -57,9 +67,6 @@ internal sealed partial class MainWindow : Window
             ResizeBorderThickness = new Thickness(6),
             UseAeroCaptionButtons = false
         });
-        var caption = Row(Caption("\uE921", "最小化", () => WindowState = WindowState.Minimized),
-            Caption("\uE922", "最大化 / 还原", () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized),
-            Caption("\uE8BB", "关闭", Close));
         caption.HorizontalAlignment = HorizontalAlignment.Right;
         WindowChrome.SetIsHitTestVisibleInChrome(caption, true);
         var area = new DockPanel();
@@ -137,7 +144,7 @@ internal sealed partial class MainWindow : Window
         toast.Visibility = Visibility.Visible;
         toastTimer.Stop(); toastTimer.Start();
     }
-    ComboBox ProfileSelector(double width) => Choice(Settings.Profiles.Select(p => p.Name).ToArray(), Settings.Selected, session.SwitchProfile, width);
+    ComboBox ProfileSelector(double width) => Choice(Settings.Profiles.Select(ProfileLabel).ToArray(), Settings.Selected, session.SwitchProfile, width);
     void Navigate(int index)
     {
         page = index; Rebuild(); body.ScrollToTop();
@@ -145,12 +152,17 @@ internal sealed partial class MainWindow : Window
     void Rebuild()
     {
         Topmost = Prefs.AlwaysOnTop;
+        caption.Children.Clear();
+        caption.Children.Add(Caption("\uE921", T("最小化", "Minimize"), () => WindowState = WindowState.Minimized));
+        caption.Children.Add(Caption("\uE922", T("最大化 / 还原", "Maximize / Restore"),
+            () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized));
+        caption.Children.Add(Caption("\uE8BB", T("关闭", "Close"), Close));
         updates.Clear();
         rail.Content = Rail();
         var selection = ProfileSelector(156)
-            .Named("当前方案").Tip("切换按键方案");
-        var master = Switch(Prefs.Enabled, session.SetEnabled, "映射总开关");
-        var controls = Row(selection.Margin(right: 20), Text("启用映射", 13, "Sub", FontWeights.Medium).Margin(right: 10), master);
+            .Named(T("当前方案", "Profile")).Tip(T("切换按键方案", "Switch profile"));
+        var master = Switch(Prefs.Enabled, session.SetEnabled, T("映射总开关", "Enable mapping"));
+        var controls = Row(selection.Margin(right: 20), Text(T("启用映射", "Mapping"), 13, "Sub", FontWeights.Medium).Margin(right: 10), master);
         header.Content = Split(Labels(Pages[page].Title, Pages[page].Description, 26), controls);
         var content = page switch
         {
@@ -183,11 +195,17 @@ internal sealed partial class MainWindow : Window
         }
         var dot = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center };
         deviceDot = dot;
-        deviceText = Text("检测手柄", 13, "Ink", FontWeights.SemiBold);
-        deviceCaption = Text("等待连接", 12, "Sub");
+        deviceText = Text(T("检测手柄", "Connecting"), 13, "Ink", FontWeights.SemiBold);
+        deviceCaption = Text(T("等待连接", "Waiting"), 12, "Sub");
         var connection = Box(Stack(Row(dot.Margin(right: 8), deviceText), deviceCaption.Margin(top: 8)), "Bg", 10, 14, false);
         var version = typeof(App).Assembly.GetName().Version?.ToString(3);
-        var footer = Stack(connection, Split(Text($"PadDesk  {version}", 12, "Quiet"), IconBtn("\uE7E8", "退出 PadDesk", () => session.Exit())).Margin(top: 13))
+        var language = Btn(T("English", "简体中文"), () =>
+        {
+            Prefs.Language = English ? InterfaceLanguage.Chinese : InterfaceLanguage.English;
+            session.Apply(false);
+        }, "Flat");
+        language.Content = Row(Ui.Icon("\uE774", 14, "Sub").Margin(right: 8), Text(T("English", "简体中文"), 13, "Sub"));
+        var footer = Stack(language.Margin(bottom: 10), connection, Split(Text($"PadDesk  {version}", 12, "Quiet"), IconBtn("\uE7E8", T("退出 PadDesk", "Exit PadDesk"), () => session.Exit())).Margin(top: 13))
             .Margin(16, 0, 16, 13);
         DockPanel.SetDock(footer, Dock.Bottom); p.Children.Add(footer); p.Children.Add(menu);
         return p;
@@ -201,9 +219,11 @@ internal sealed partial class MainWindow : Window
         if (last?.Connected != s.Connected || last?.Battery != s.Battery || last?.Waiting != s.Waiting ||
             last?.Paused != s.Paused || last?.Slot != s.Slot || force)
         {
-            deviceText!.Text = s.Connected ? "Xbox 手柄已连接" : "等待手柄连接";
-            deviceCaption!.Text = s.Connected ? $"电量 {XInput.Describe(s.Battery)}   ·   {(!Prefs.Enabled ? "映射关闭" : s.Paused ? "正在录制" : s.Waiting ? "请回中" : "映射开启")}" :
-                (Prefs.AutoReconnect ? "正在自动检测" : "自动重连已关闭");
+            deviceText!.Text = s.Connected ? T("Xbox 手柄已连接", "Xbox connected") : T("等待手柄连接", "No controller");
+            string mode = !Prefs.Enabled ? T("映射关闭", "Off") : s.Paused ? T("正在录制", "Paused") :
+                s.Waiting ? T("请回中", "Recenter") : T("映射开启", "On");
+            deviceCaption!.Text = s.Connected ? $"{T("电量 ", "")}{XInput.Describe(s.Battery)} · {mode}" :
+                (Prefs.AutoReconnect ? T("正在自动检测", "Searching…") : T("自动重连已关闭", "Reconnect off"));
             Color(deviceDot!, Border.BackgroundProperty, s.Connected ? "Good" : "SwitchOff");
         }
         last = s;
@@ -217,19 +237,19 @@ internal sealed partial class MainWindow : Window
         var pill = Box(state, "GoodBg", 7, 0, false).Margin(left: 12); pill.Padding = new Thickness(10, 5, 10, 5);
         var battery = Text("", 13, "Sub", FontWeights.Medium);
         var gauge = new BatteryIcon();
-        var detect = Btn("重新检测", session.Probe, "Link");
+        var detect = Btn(T("重新检测", "Rescan"), session.Probe, "Link");
         var device = Split(Row(Ui.Icon("\uE7FC", 19, "AccentText").Margin(right: 10),
-            Text("Xbox 无线手柄", 17, "Ink", FontWeights.SemiBold), pill), Row(gauge.Margin(right: 8), battery, detect));
+            Text(T("Xbox 无线手柄", "Xbox controller"), 17, "Ink", FontWeights.SemiBold), pill), Row(gauge.Margin(right: 8), battery, detect));
         updates.Add(s =>
         {
             pad.Update(s);
-            state.Text = !s.Connected ? "未连接" : s.Paused ? "映射已停用" : s.Picking ? "窗口选择" :
-                s.Waiting ? "请松开按键和扳机" : s.Blocked != 0 ? $"请将{Pad.Name(s.Blocked)}回中" : "已连接";
+            state.Text = !s.Connected ? T("未连接", "Offline") : s.Paused ? T("映射已停用", "Paused") : s.Picking ? T("窗口选择", "Switching") :
+                s.Waiting ? T("请松开按键和扳机", "Release buttons") : s.Blocked != 0 ? T($"请将{PadLabel(s.Blocked)}回中", $"Center {PadLabel(s.Blocked)}") : T("已连接", "Connected");
             Color(pill, Border.BackgroundProperty, s.Connected && !s.Paused ? "GoodBg" : "Hover");
             Color(state, TextBlock.ForegroundProperty, s.Connected && !s.Paused ? "Good" : "Sub");
             gauge.Value = s.Battery;
             gauge.Visibility = s.Connected ? Visibility.Visible : Visibility.Collapsed;
-            battery.Text = s.Connected ? "电量 " + XInput.Describe(s.Battery) : "";
+            battery.Text = s.Connected ? T("电量 ", "Battery: ") + XInput.Describe(s.Battery) : "";
             detect.Visibility = s.Connected ? Visibility.Collapsed : Visibility.Visible;
         });
         var keys = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 4 };
@@ -240,22 +260,22 @@ internal sealed partial class MainWindow : Window
             circle.Background = ColorBrush(color);
             var face = (TextBlock)circle.Child; face.Foreground = Brushes.White; face.HorizontalAlignment = HorizontalAlignment.Center;
             updates.Add(s => circle.Opacity = (s.Buttons & key) != 0 ? .6 : 1);
-            var b = Btn(Pad.Name(key), () => EditControl(key), "Flat");
+            var b = Btn(PadLabel(key), () => EditControl(key), "Flat");
             var label = Text(ActionLibrary.Bound(Current, key), 13.5, "Sub", FontWeights.Medium); label.MaxWidth = 100;
             b.Content = Row(circle.Margin(right: 9), label);
             keys.Children.Add(b);
         }
         var top = Box(Stack(device, pad.Visual(343).Margin(top: 4, bottom: 3), Line(0), keys.Margin(top: 10)));
         top.Padding = new Thickness(24, 19, 24, 12);
-        var speed = Box(Stack(Split(Section("\uE9D9", "摇杆速度"), IconBtn("\uE76C", "调节摇杆", () => Navigate(2))),
-            SpeedLine("左摇杆", Current.Left, Current.Right.Speed).Margin(top: 15, bottom: 15), SpeedLine("右摇杆", Current.Right, Current.Left.Speed)));
+        var speed = Box(Stack(Split(Section("\uE9D9", T("摇杆速度", "Pointer speed")), IconBtn("\uE76C", T("调节摇杆", "Tune sticks"), () => Navigate(2))),
+            SpeedLine(T("左摇杆", "Left stick"), Current.Left, Current.Right.Speed).Margin(top: 15, bottom: 15), SpeedLine(T("右摇杆", "Right stick"), Current.Right, Current.Left.Speed)));
         var actions = new StackPanel();
-        actions.Children.Add(Split(Section("\uEA86", "常用操作"), IconBtn("\uE76C", "管理增强功能", () => Navigate(3))));
-        foreach (var (kind, caption) in new[] { (ActionKind.WindowPicker, "选择窗口"), (ActionKind.PreviousTab, "切换标签页"), (ActionKind.PreviousApp, "切换应用"), (ActionKind.Scroll, "滚动页面") })
+        actions.Children.Add(Split(Section("\uEA86", T("常用操作", "Shortcuts")), IconBtn("\uE76C", T("管理增强功能", "Manage features"), () => Navigate(3))));
+        foreach (var (kind, caption) in new[] { (ActionKind.WindowPicker, T("选择窗口", "Switch window")), (ActionKind.PreviousTab, T("切换标签页", "Switch tab")), (ActionKind.PreviousApp, T("切换应用", "Switch app")), (ActionKind.Scroll, T("滚动页面", "Scroll")) })
         {
             var map = Current.Bindings.FirstOrDefault(b => b.Target.Kind == kind && Current.Active(b));
-            string labels = map == null ? "未启用" : Pad.Name(map.Source);
-            if (map != null && kind == ActionKind.WindowPicker) labels += " + 左摇杆";
+            string labels = map == null ? T("未启用", "Off") : PadLabel(map.Source);
+            if (map != null && kind == ActionKind.WindowPicker) labels += T(" + 左摇杆", " + Left stick");
             var pair = kind == ActionKind.PreviousTab ? ActionKind.NextTab : ActionKind.NextApp;
             if (map != null && kind is ActionKind.PreviousApp or ActionKind.PreviousTab && labels.EndsWith("←") && Current.Bindings.Any(x => x.Source == ((map.Source ^ PadKey.Left) | PadKey.Right) && x.Target.Kind == pair && Current.Active(x))) labels += " / →";
             actions.Children.Add(Split(Text(caption, 13, "Sub"), Pill(labels, "Sub", "Hover")).Margin(top: 8));
@@ -264,7 +284,7 @@ internal sealed partial class MainWindow : Window
     }
     FrameworkElement SpeedLine(string title, StickSettings stick, int other)
     {
-        var caption = Split(Row(Text(title, 13, "Sub"), Text(stick.Dynamic ? "动态" : "线性", 11.5, "Quiet").Margin(left: 8)),
+        var caption = Split(Row(Text(title, 13, "Sub"), Text(stick.Dynamic ? T("动态", "Dynamic") : T("线性", "Linear"), 11.5, "Quiet").Margin(left: 8)),
             Row(Text(stick.Speed.ToString("N0"), 15, "Ink", FontWeights.SemiBold), Text(" px/s", 12, "Quiet")));
         var track = Box(new Grid(), "Hover", 4, 0, false); track.Height = 6;
         var fill = Box(new Grid(), "Accent", 4, 0, false);

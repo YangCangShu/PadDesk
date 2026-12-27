@@ -4,15 +4,18 @@ using System.Text.Json.Serialization;
 
 namespace PadDesk.Core;
 
+public enum InterfaceLanguage { System, Chinese, English }
+
 public sealed class Preferences
 {
     public bool QuietStartup { get; set; } = true;
-    public bool ShowManualStart { get; set; } = true;
+    public bool ShowManualStart { get; set; }
+    public InterfaceLanguage Language { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool Tray { get; set; } = true;
     public bool RememberEnabled { get; set; } = true;
     public bool Enabled { get; set; } = true;
-    public bool SayItCompatibility { get; set; }
+    public bool SayItCompatibility { get; set; } = true;
     public bool AutoReconnect { get; set; } = true;
     public bool ConnectionNotice { get; set; }
     public bool LowBatteryNotice { get; set; } = true;
@@ -36,7 +39,7 @@ public sealed class Settings
 
     public void Verify()
     {
-        if (Version is not (1 or 2) || General is null || !Enum.IsDefined(General.Theme) || Profiles is null
+        if (Version is not (1 or 2) || General is null || !Enum.IsDefined(General.Theme) || !Enum.IsDefined(General.Language) || Profiles is null
             || Profiles.Count is < 1 or > 64 || Selected < 0 || Selected >= Profiles.Count
             || Profiles.Any(p => p == null) ||
             Profiles.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Profiles.Count)

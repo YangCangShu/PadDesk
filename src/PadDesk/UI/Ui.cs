@@ -48,6 +48,17 @@ internal static class Palette
 }
 internal static class Ui
 {
+    public static bool English { get; private set; }
+    public static void SetLanguage(InterfaceLanguage language) =>
+        English = language == InterfaceLanguage.English || (language == InterfaceLanguage.System &&
+            System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "zh");
+    public static string T(string chinese, string english) => English ? english : chinese;
+    public static string ProfileLabel(Profile profile) =>
+        profile.Name == "桌面默认" && English ? "Desktop" : profile.Name;
+    public static string PadLabel(PadKey key) => English && (key & Pad.Sticks) != 0
+        ? string.Join(" + ", Pad.Parts(key).Select(k => k switch
+            { PadKey.LeftStick => "Left stick", PadKey.RightStick => "Right stick", _ => Pad.Name(k) }))
+        : Pad.Name(key);
     public static Brush ColorBrush(string hex)
     {
         var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b;
