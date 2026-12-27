@@ -220,5 +220,43 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
             }
         });
     }
-    public void Desktop(ActionKind kind) => desktop(kind);
+    internal static int[] TabKeys(ActionKind kind) => kind switch
+    {
+        ActionKind.PreviousTab => [17, 33],   // Ctrl + Page Up
+        ActionKind.NextTab => [17, 34],       // Ctrl + Page Down
+        ActionKind.CloseTab => [17, 87],      // Ctrl + W
+        ActionKind.ReopenTab => [17, 16, 84], // Ctrl + Shift + T
+        _ => []
+    };
+
+    public void Desktop(ActionKind kind)
+    {
+        var keys = TabKeys(kind);
+        if (keys.Length == 0) { desktop(kind); return; }
+        var window = Windows.Foreground;
+        if (!Windows.IsBrowser(window)) return;
+        // Never mix with a held modifier (Ctrl+Shift+W closes a whole window).
+        foreach (int vk in new[] { 16, 17, 18, 91, 92, keys[^1] })
+            if (own[vk] || GetAsyncKeyState(vk) < 0) return;
+        Span<Input> batch = stackalloc Input[6];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            int vk = keys[i];
+            var key = new KeyEvent { Vk = (ushort)vk, Scan = (ushort)(MapVirtualKey((uint)vk, 4) & 255),
+                Flags = vk is 33 or 34 ? 1u : 0u };
+            batch[i] = new Input { Type = 1, K = key };
+            key.Flags |= 2;
+            batch[keys.Length * 2 - 1 - i] = new Input { Type = 1, K = key };
+        }
+        if (Windows.Foreground != window) return;
+        int count = keys.Length * 2;
+        int sent = (int)SendInput((uint)count, in batch[0], PacketSize);
+        if (sent == count) return;
+        for (int i = Math.Min(sent, count - sent) - 1; i >= 0; i--)
+        {
+            own[keys[i]] = true;
+            Key(keys[i], false);
+        }
+        warning("Windows 未接受标签页快捷键。");
+    }
 }

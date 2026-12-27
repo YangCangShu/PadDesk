@@ -255,12 +255,13 @@ internal sealed partial class MainWindow : Window
             SpeedLine("左摇杆", Current.Left, Current.Right.Speed).Margin(top: 15, bottom: 15), SpeedLine("右摇杆", Current.Right, Current.Left.Speed)));
         var actions = new StackPanel();
         actions.Children.Add(Split(Section("\uEA86", "常用操作"), IconBtn("\uE76C", "管理增强功能", () => Navigate(3))));
-        foreach (var (kind, caption) in new[] { (ActionKind.WindowPicker, "选择窗口"), (ActionKind.PreviousApp, "切换应用"), (ActionKind.Scroll, "滚动页面") })
+        foreach (var (kind, caption) in new[] { (ActionKind.WindowPicker, "选择窗口"), (ActionKind.PreviousTab, "切换标签页"), (ActionKind.PreviousApp, "切换应用"), (ActionKind.Scroll, "滚动页面") })
         {
             var map = Current.Bindings.FirstOrDefault(b => b.Target.Kind == kind && Current.Active(b));
             string labels = map == null ? "未启用" : Pad.Name(map.Source);
             if (map != null && kind == ActionKind.WindowPicker) labels += " + 左摇杆";
-            if (map != null && kind == ActionKind.PreviousApp && labels.EndsWith("←") && Current.Bindings.Any(x => x.Source == ((map.Source ^ PadKey.Left) | PadKey.Right) && x.Target.Kind == ActionKind.NextApp && Current.Active(x))) labels += " / →";
+            var pair = kind == ActionKind.PreviousTab ? ActionKind.NextTab : ActionKind.NextApp;
+            if (map != null && kind is ActionKind.PreviousApp or ActionKind.PreviousTab && labels.EndsWith("←") && Current.Bindings.Any(x => x.Source == ((map.Source ^ PadKey.Left) | PadKey.Right) && x.Target.Kind == pair && Current.Active(x))) labels += " / →";
             actions.Children.Add(Split(Text(caption, 13, "Sub"), Pill(labels, "Sub", "Hover")).Margin(top: 8));
         }
         return Stack(top, Two(speed, Box(actions)).Margin(top: 16));

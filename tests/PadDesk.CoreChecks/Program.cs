@@ -114,12 +114,38 @@ internal static class Program
             Run("LB selection and B cancel", (m, o) =>
             {
                 m.Step(new(LB | B), .01); m.Step(new(LB), .03); m.Step(default, .05); o.Expect();
-                m.Step(new(LB), .1); m.Step(new(LB, Left: Vector2.UnitX), .32);
+                m.Step(new(LB), .1); m.Step(new(LB, Left: Vector2.UnitX), .15);
+                m.Step(new(LB, Left: Vector2.UnitX), .32);
                 m.Step(new(LB | B, Left: Vector2.UnitX), .4); m.Step(new(B), .5); m.Step(default, .55);
                 Assert(o.X == 0); o.Expect("18+", "9+", "9-", "39+", "39-", "27+", "27-", "18-");
                 m.Step(new(LB), .6); m.Step(default, .7); o.Expect("18+", "9+", "9-", "18-");
-                m.Step(new(LB), .8); m.Reset(); o.Expect("18+", "9+", "9-", "27+", "27-", "18-");
+                m.Step(new(LB), .8); m.Reset(); o.Expect();
+                m.Step(default, .9); m.Step(new(LB, Left: Vector2.UnitY), 1);
+                m.Reset(); o.Expect("18+", "9+", "9-", "27+", "27-", "18-");
             });
+            Run("Hold LB for tab operations without Alt+Tab, repeat or arrow leakage", (m, o) =>
+            {
+                m.Step(new(LB), .1); m.Step(new(LB), 1.4); o.Expect();
+                m.Step(new(LB | Left), 1.5); m.Step(new(LB), 1.6);
+                m.Step(new(LB | Right), 1.7); m.Step(new(LB), 1.8);
+                m.Step(new(LB | Up), 1.9); m.Step(new(LB | Up), 2.9); m.Step(new(LB), 3.0);
+                m.Step(new(LB | Down), 3.1); m.Step(new(Down), 3.2); m.Step(default, 3.3);
+                o.Expect("PreviousTab", "NextTab", "CloseTab", "ReopenTab");
+                m.Step(new(LB | Up), 3.4); m.Step(default, 3.5); o.Expect("CloseTab");
+            });
+            Run("Diagonal, rollover and window picker do not close tabs", (m, o) =>
+            {
+                m.Step(new(LB | Left | Up), .1); m.Step(new(LB | Up), .2); m.Step(default, .3);
+                m.Step(new(LB | Right), .4); m.Step(new(LB | Up), .5); m.Step(default, .6);
+                o.Expect("NextTab");
+                m.Step(new(LB, Left: Vector2.UnitX), .7); m.Step(new(LB | Up), .8); m.Step(default, .9);
+                o.Expect("18+", "9+", "9-", "18-");
+            });
+            Run("Disabling browser controls restores immediate picker", (m, o) =>
+            {
+                m.Step(new(LB), .1); o.Expect("18+", "9+", "9-");
+                m.Step(default, .2); o.Expect("18-");
+            }, new Profile { Disabled = [Feature.BrowserTabs] });
             Run("RB combinations suppress underlying actions until release", (m, o) =>
             {
                 m.Step(new(RB), .1); m.Step(new(RB | Left), .2); m.Step(new(Left), .3); m.Step(default, .4);
@@ -186,13 +212,25 @@ internal static class Program
             var export = Path.Combine(directory, "test.json");
             SettingsStore.Export(export, s.Current);
             var p = SettingsStore.Import(export);
-            Assert(p.Left.Speed == 2200 && p.Bindings.Count == 22);
+            int defaults = Profile.Defaults().Count;
+            Assert(p.Left.Speed == 2200 && p.Bindings.Count == defaults);
             var a = p.Bindings.Single(r => r.Source == A);
             Remap.Apply(p, A, a with { Source = B }, CollisionChoice.Swap);
             Assert(p.Bindings.Single(r => r.Source == A).Target.SameAs(Output.Key(27)));
             Assert(p.Bindings.Single(r => r.Source == B).Target.SameAs(Output.Key(13)));
-            Remap.Apply(p, B, a, CollisionChoice.Cancel); Assert(p.Bindings.Count == 22);
-            Remap.Apply(p, B, a, CollisionChoice.Replace); Assert(p.Bindings.Count == 21);
+            Remap.Apply(p, B, a, CollisionChoice.Cancel); Assert(p.Bindings.Count == defaults);
+            Remap.Apply(p, B, a, CollisionChoice.Replace); Assert(p.Bindings.Count == defaults - 1);
+            s.Version = 1;
+            s.Current.Bindings.RemoveAll(b => b.Target.FeatureGroup == Feature.BrowserTabs);
+            s.Current.Bindings.Add(new(LB | Up, Output.Key(65)));
+            store.Save(s);
+            var upgraded = store.Load(out warning);
+            Assert(warning == null && upgraded.Version == 2 && upgraded.Current.Left.Speed == 2200);
+            Assert(upgraded.Current.Find(LB | Up)!.Target.SameAs(Output.Key(65)));
+            Assert(upgraded.Current.Find(LB | Down)!.Target.Kind == ActionKind.ReopenTab);
+            upgraded.Current.Bindings.RemoveAll(b => b.Source == (LB | Down));
+            store.Save(upgraded);
+            Assert(store.Load(out _).Current.Find(LB | Down) == null);
             p.Bindings.Add(new(A, Output.Key(8)));
             try { p.Verify(); throw new Exception("Double-source mapping allowed"); }
             catch (InvalidDataException) { }

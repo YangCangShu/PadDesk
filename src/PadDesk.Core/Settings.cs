@@ -27,7 +27,7 @@ public sealed record Exchange(int Version, Profile Profile);
 
 public sealed class Settings
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     public Preferences General { get; set; } = new();
     public int Selected { get; set; }
     public List<Profile> Profiles { get; set; } = [new()];
@@ -35,7 +35,7 @@ public sealed class Settings
 
     public void Verify()
     {
-        if (Version != 1 || General is null || !Enum.IsDefined(General.Theme) || Profiles is null
+        if (Version is not (1 or 2) || General is null || !Enum.IsDefined(General.Theme) || Profiles is null
             || Profiles.Count is < 1 or > 64 || Selected < 0 || Selected >= Profiles.Count
             || Profiles.Any(p => p == null) ||
             Profiles.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Profiles.Count)
@@ -70,11 +70,19 @@ public sealed class SettingsStore(string directory)
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (stream.Length is < 2 or > 8_388_608) throw new InvalidDataException("文件为空或超过 8 MB。");
         using var doc = JsonDocument.Parse(stream);
-        if (!doc.RootElement.TryGetProperty("Version", out var v) || v.GetInt32() != 1)
+        if (!doc.RootElement.TryGetProperty("Version", out var v) || v.GetInt32() is not (1 or 2))
             throw new InvalidDataException("配置文件版本无效。");
         return doc.Deserialize<T>(Options) ?? throw new InvalidDataException("配置文件内容为空。");
     }
 
+    // Only migrate legacy profiles. Do not overwrite custom chords or restore
+    // bindings intentionally removed in the current version.
+    static void AddBrowserBindings(Profile p)
+    {
+        foreach (var binding in Profile.Defaults())
+            if (binding.Target.FeatureGroup == Feature.BrowserTabs && p.Find(binding.Source) == null)
+                p.Bindings.Add(binding);
+    }
     public Settings Load(out string? warning)
     {
         warning = null;
@@ -85,6 +93,11 @@ public sealed class SettingsStore(string directory)
             {
                 var s = Read<Settings>(path);
                 s.Verify();
+                if (s.Version == 1)
+                {
+                    foreach (var p in s.Profiles) AddBrowserBindings(p);
+                    s.Version = 2;
+                }
                 if (path != FileName) warning = "主配置不可用，已恢复上一次有效备份。";
                 return s;
             }
@@ -127,13 +140,14 @@ public sealed class SettingsStore(string directory)
     public static void Export(string path, Profile profile)
     {
         profile.Verify();
-        Atomic(path, new Exchange(1, profile), false);
+        Atomic(path, new Exchange(2, profile), false);
     }
     public static Profile Import(string path)
     {
         var payload = Read<Exchange>(path);
         if (payload.Profile == null) throw new InvalidDataException("请选择由 PadDesk 导出的方案文件。");
         payload.Profile.Verify();
+        if (payload.Version == 1) AddBrowserBindings(payload.Profile);
         return payload.Profile;
     }
 }

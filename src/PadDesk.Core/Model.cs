@@ -15,11 +15,12 @@ public enum PadKey : uint
 public enum ActionKind
 {
     Keys, Mouse, Wheel, HorizontalWheel, Pointer, Scroll, WindowPicker, FocusEditor,
-    PreviousApp, NextApp, PreviousWindow, NextWindow
+    PreviousApp, NextApp, PreviousWindow, NextWindow,
+    PreviousTab, NextTab, CloseTab, ReopenTab
 }
 public enum MouseKey { Left = 1, Right, Middle, Back, Forward }
 public enum ThemeMode { System, Light, Dark }
-public enum Feature { Picker, Taskbar, Focus, Scrolling }
+public enum Feature { Picker, Taskbar, Focus, Scrolling, BrowserTabs }
 
 public readonly record struct PadFrame(PadKey Buttons, float LT = 0, float RT = 0,
     Vector2 Left = default, Vector2 Right = default)
@@ -72,6 +73,7 @@ public sealed record Output
         ActionKind.PreviousApp or ActionKind.NextApp or ActionKind.PreviousWindow or ActionKind.NextWindow => Feature.Taskbar,
         ActionKind.FocusEditor => Feature.Focus,
         ActionKind.Scroll => Feature.Scrolling,
+        ActionKind.PreviousTab or ActionKind.NextTab or ActionKind.CloseTab or ActionKind.ReopenTab => Feature.BrowserTabs,
         _ => null
     };
     public static Output Key(params int[] keys) => new()
@@ -164,6 +166,10 @@ public sealed class Profile
         new(PadKey.View, Output.Mouse(MouseKey.Back)), new(PadKey.Menu, Output.Mouse(MouseKey.Forward)),
         new(PadKey.L3, Output.System(ActionKind.FocusEditor)), new(PadKey.R3, Output.Key(0x12, 13)),
         new(PadKey.LB, Output.System(ActionKind.WindowPicker)),
+        new(PadKey.LB | PadKey.Left, Output.System(ActionKind.PreviousTab)),
+        new(PadKey.LB | PadKey.Right, Output.System(ActionKind.NextTab)),
+        new(PadKey.LB | PadKey.Up, Output.System(ActionKind.CloseTab)),
+        new(PadKey.LB | PadKey.Down, Output.System(ActionKind.ReopenTab)),
         new(PadKey.RB | PadKey.Left, Output.System(ActionKind.PreviousApp)),
         new(PadKey.RB | PadKey.Right, Output.System(ActionKind.NextApp)),
         new(PadKey.RB | PadKey.Up, Output.System(ActionKind.PreviousWindow)),

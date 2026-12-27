@@ -55,6 +55,7 @@ public sealed class Mapper
         public bool Active;
         public bool Want;
         public bool Defer;
+        public bool SharedPicker;
         public bool Pending;
         public double Due;
         public double Next;
@@ -69,6 +70,7 @@ public sealed class Mapper
     readonly int[] releaseOrder = new int[264];
     int heldCount;
     PadKey consumed, axisBlocked = Pad.Sticks;
+    const PadKey Directions = PadKey.Left | PadKey.Right | PadKey.Up | PadKey.Down;
     double lastTime = double.NaN;
     Vector2 filteredL, filteredR;
     double xRest, yRest, scrollRest;
@@ -94,8 +96,12 @@ public sealed class Mapper
         // An unbound modifier (RB in the stock layout) doesn't delay a normal key.
         // When both keys have their own bindings, allow a short chord window in either order.
         var singles = rules.Where(r => !r.IsCombo).Aggregate(PadKey.None, (mask, r) => mask | r.Mask);
+        foreach (var r in rules)
+            r.SharedPicker = !r.IsCombo && r.Target.Kind == ActionKind.WindowPicker
+                && rules.Any(c => c.IsCombo && (c.Mask & r.Mask) != 0);
+        var shared = rules.Where(r => r.SharedPicker).Aggregate(PadKey.None, (mask, r) => mask | r.Mask);
         foreach (var r in rules.Where(r => !r.IsCombo))
-            r.Defer = rules.Any(c => c.IsCombo && (c.Mask & r.Mask) != 0 && (singles & c.Mask) == c.Mask)
+            r.Defer = rules.Any(c => c.IsCombo && (c.Mask & shared) == 0 && (c.Mask & r.Mask) != 0 && (singles & c.Mask) == c.Mask)
                 || axes.Any(c => c.IsCombo && (c.Mask & r.Mask) != 0);
     }
 
@@ -248,12 +254,50 @@ public sealed class Mapper
         foreach (var r in rules)
         {
             r.Want = (down & r.Mask) == r.Mask && (r.Mask & chosen) == 0 && (r.IsCombo || (consumed & r.Mask) == 0);
+            if (picker != null && r != picker && (down & picker.Mask) == picker.Mask)
+                r.Want = false;
+            // Never let a diagonal or rolling from left to up accidentally close a tab.
+            // Consume the whole gesture until the D-pad returns to neutral.
+            if (r.Want && r.Target.FeatureGroup == Feature.BrowserTabs && (r.Mask & Directions) != 0)
+            {
+                consumed |= r.Mask;
+                if (Pad.Count(down & Directions) != 1 || (previous & Directions) != 0)
+                    r.Want = false;
+            }
             if (!r.Want) continue;
             if (r.IsCombo) consumed |= r.Mask;
             chosen |= r.Mask;
         }
         foreach (var r in rules)
         {
+            if (r.SharedPicker && !r.Active)
+            {
+                // A shared button must wait for a gesture even after a long hold.
+                // A tap alone retains the fast Alt+Tab shortcut.
+                if (r.Want && (down & PadKey.B) != 0 && (r.Mask & PadKey.B) == 0)
+                {
+                    consumed |= r.Mask | PadKey.B;
+                    r.Want = false;
+                    foreach (var other in rules) if ((other.Mask & PadKey.B) != 0) other.Want = false;
+                }
+                if (r.Want)
+                {
+                    if (!r.Pending) r.Due = now + .35;
+                    r.Pending = (axisBlocked & PadKey.LeftStick) != 0 ||
+                        profile.Left.Calibrated(frame.Left).LengthSquared() < .28f;
+                    r.Want = !r.Pending;
+                }
+                else if (r.Pending)
+                {
+                    r.Pending = false;
+                    if ((down & r.Mask) == 0 && now <= r.Due && picker == null)
+                    {
+                        Press(0x12); Tap(0x09); Release(0x12);
+                        axisBlocked |= activeSticks;
+                    }
+                }
+                continue;
+            }
             if (!r.Defer || r.Active) continue;
             if (r.Want)
             {

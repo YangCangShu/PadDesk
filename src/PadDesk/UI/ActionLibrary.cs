@@ -73,6 +73,10 @@ internal static class ActionLibrary
         ActionKind.NextApp => "下一个应用",
         ActionKind.PreviousWindow => "上一个同组窗口",
         ActionKind.NextWindow => "下一个同组窗口",
+        ActionKind.PreviousTab => "上一个浏览器标签页",
+        ActionKind.NextTab => "下一个浏览器标签页",
+        ActionKind.CloseTab => "关闭当前标签页",
+        ActionKind.ReopenTab => "恢复刚关闭的标签页",
         _ => "未绑定"
     };
     public static string Bound(Profile profile, PadKey key)

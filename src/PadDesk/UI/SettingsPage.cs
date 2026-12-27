@@ -125,7 +125,8 @@ internal sealed partial class MainWindow
         var pageRoot = new StackPanel();
         foreach (var (feature, glyph, title, hint) in new (Feature, string, string, string)[]
         {
-            (Feature.Picker,"\uE7C4","系统窗口选择","按住绑定键打开 Alt + Tab，左摇杆选择，松开确认，B 取消。选择时暂停指针移动。"),
+            (Feature.BrowserTabs,"\uE8A7","浏览器标签页","浏览器在前台时，按住 LB 再按十字键。左右切换，上关闭，下恢复。每次按下只执行一次。"),
+            (Feature.Picker,"\uE7C4","系统窗口选择","按住 LB 并推左摇杆打开 Alt + Tab，松开确认，B 取消。轻按 LB 快速切换窗口。"),
             (Feature.Taskbar,"\uE737","任务栏应用切换","左右按任务栏顺序切换运行中的应用，上下在同一应用的窗口间切换。无法识别时会提示。"),
             (Feature.Focus,"\uE70F","聚焦输入框","通过 Windows 辅助功能定位可编辑区域，排除密码框和搜索框。找不到明确目标时不会点击。"),
             (Feature.Scrolling,"\uE74B","动态滚轮","推得越远，滚动越快。松开组合键后摇杆回中，再恢复指针移动。")

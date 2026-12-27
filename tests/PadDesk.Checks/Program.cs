@@ -13,6 +13,14 @@ internal static class Program
     static void Main()
     {
         Check(WindowsOutput.PacketSize == 40, "x64 INPUT layout");
+        Check(PadDesk.Windows.BrowserWindow("msedge","Chrome_WidgetWin_1") &&
+            PadDesk.Windows.BrowserWindow("firefox","MozillaWindowClass") &&
+            !PadDesk.Windows.BrowserWindow("ChatGPT","Chrome_WidgetWin_1") &&
+            !PadDesk.Windows.BrowserWindow("chrome","#32770"), "browser-only tab guard");
+        Check(WindowsOutput.TabKeys(ActionKind.CloseTab).SequenceEqual(new[] {17,87}) &&
+            WindowsOutput.TabKeys(ActionKind.ReopenTab).SequenceEqual(new[] {17,16,84}) &&
+            WindowsOutput.TabKeys(ActionKind.PreviousTab).SequenceEqual(new[] {17,33}) &&
+            WindowsOutput.TabKeys(ActionKind.NextTab).SequenceEqual(new[] {17,34}), "tab shortcuts");
         bool accurate = true;
         foreach (int size in new[] { 1920, 3840, 7680, 5760 })
             for (int i = 0; i < size; i++)

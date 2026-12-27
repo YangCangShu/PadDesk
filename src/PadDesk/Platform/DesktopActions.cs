@@ -173,6 +173,31 @@ internal static class Windows
         finally { Marshal.ReleaseComObject(store); }
     }
     public static nint Foreground => GetForegroundWindow();
+    static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome", "msedge", "firefox", "brave", "vivaldi", "opera", "opera_gx", "chromium",
+        "zen", "waterfox", "librewolf", "floorp", "360se", "360chrome", "360chromeX",
+        "QQBrowser", "sogouexplorer", "yandex", "arc", "comet"
+    };
+    internal static bool BrowserWindow(string exe, string cls) => Browsers.Contains(exe)
+        && cls is "Chrome_WidgetWin_1" or "MozillaWindowClass";
+
+    internal static bool IsBrowser(nint hwnd)
+    {
+        if (hwnd == 0) return false;
+        GetWindowThreadProcessId(hwnd, out var pid);
+        var process = OpenProcess(0x1000, false, pid);
+        if (process == 0) return false;
+        try
+        {
+            var buffer = new char[1024];
+            uint length = (uint)buffer.Length;
+            if (!GetPath(process, 0, buffer, ref length)) return false;
+            var exe = Path.GetFileNameWithoutExtension(new string(buffer, 0, (int)length));
+            return BrowserWindow(exe, new string(buffer, 0, GetClass(hwnd, buffer, buffer.Length)));
+        }
+        finally { CloseHandle(process); }
+    }
     public static bool Activate(nint hwnd)
     {
         if (!IsWindowVisible(hwnd)) return false;
