@@ -112,6 +112,25 @@ internal static class Program
                 m.Step(new(X), 2); m.Step(new(X), 2.51); m.Step(new(X), 2.56); m.Step(default, 2.6);
                 o.Expect("8+", "8+", "8+", "8-");
             });
+            var alt = new Profile();
+            Remap.Apply(alt, Menu, new(Menu, Output.Key(0xA5)), CollisionChoice.Replace);
+            Remap.Apply(alt, View, new(View, Output.Key(0xA4)), CollisionChoice.Replace);
+            Remap.Apply(alt, A, new(A, Output.Key(0xA5, 13)), CollisionChoice.Replace);
+            Run("Menu right Alt hold, independent left Alt, shared chord and reset", (m, o) =>
+            {
+                m.Step(new(Menu), .1); m.Step(new(Menu), 1); m.Step(new(Menu | View), 1.1);
+                m.Step(new(View), 1.2); m.Step(default, 1.3);
+                o.Expect("165+", "164+", "165-", "164-");
+                m.Step(new(Menu), 2); m.Step(new(Menu | A), 2.1); m.Step(new(A), 2.2); m.Reset();
+                o.Expect("165+", "13+", "13-", "165-");
+            }, SettingsStore.Clone(alt));
+            Run("Legacy Alt and left Alt share a hold without borrowing right Alt", (m, o) =>
+            {
+                m.Step(new(View), .1); m.Step(new(View | R3), .2); m.Step(new(R3), .3); m.Step(default, .4);
+                o.Expect("164+", "13+", "13-", "164-");
+                m.Step(new(Menu | R3), .5); m.Step(new(Menu | R3 | View), .6); m.Step(new(View), .7); m.Reset();
+                o.Expect("165+", "18+", "13+", "165-", "13-", "18-");
+            }, alt);
             var profile = new Profile();
             var chord = new Profile();
             chord.Bindings.Add(new(A | B, Output.Key(17, 67)));
@@ -142,7 +161,7 @@ internal static class Program
                 m.Step(default, .9); m.Step(new(LB, Left: Vector2.UnitY), 1);
                 m.Reset(); o.Expect("18+", "9+", "9-", "27+", "27-", "18-");
             });
-            Run("Hold LB for tab operations without Alt+Tab, repeat or arrow leakage", (m, o) =>
+            Run("Hold LB for tab operations without Alt+Tab or arrow leakage", (m, o) =>
             {
                 m.Step(new(LB), .1); m.Step(new(LB), 1.4); o.Expect();
                 m.Step(new(LB | Left), 1.5); m.Step(new(LB), 1.6);
@@ -151,6 +170,58 @@ internal static class Program
                 m.Step(new(LB | Down), 3.1); m.Step(new(Down), 3.2); m.Step(default, 3.3);
                 o.Expect("PreviousTab", "NextTab", "CloseTab", "ReopenTab");
                 m.Step(new(LB | Up), 3.4); m.Step(default, 3.5); o.Expect("CloseTab");
+            });
+            foreach (var (button, action, interval) in new[]
+            {
+                (LB | Left, "PreviousTab", .16), (LB | Right, "NextTab", .16),
+                (RB | Left, "PreviousApp", .30), (RB | Right, "NextApp", .30),
+                (RB | Up, "PreviousWindow", .30), (RB | Down, "NextWindow", .30)
+            })
+            {
+                Run($"Tap, hold, delayed frames and release: {action}", (m, o) =>
+                {
+                    var held = new PadFrame(button);
+                    var shoulder = new PadFrame(button & (LB | RB));
+                    m.Step(shoulder, .05); m.Step(held, .1); m.Step(held, .2); m.Step(held, .549);
+                    o.Expect(action);
+                    m.Step(held, .551); m.Step(held, .55 + interval); o.Expect(action);
+                    m.Step(held, .552 + interval); o.Expect(action);
+                    m.Step(held, 3); m.Step(held, 3.004); o.Expect(action);
+                    m.Step(shoulder, 3.01); m.Step(shoulder, 4); o.Expect();
+                    m.Step(held, 4.1); m.Step(new(button & ~(LB | RB)), 4.6);
+                    m.Step(new(button & ~(LB | RB)), 5.6); m.Step(default, 6); o.Expect(action);
+                    Assert(o.Ends == 2);
+                    m.Step(held, 6.1); m.Reset(); m.Step(held, 7); m.Step(default, 8);
+                    o.Expect(action); Assert(o.Ends == 3);
+                });
+            }
+            Run("Do not repeat close/reopen even during a long hold", (m, o) =>
+            {
+                m.Step(new(LB | Up), .1); m.Step(new(LB | Up), 5); m.Step(new(LB), 5.1);
+                m.Step(new(LB | Down), 5.2); m.Step(new(LB | Down), 10); m.Step(default, 11);
+                o.Expect("CloseTab", "ReopenTab");
+            });
+            Run("Independent switch speeds and opt-out", (m, o) =>
+            {
+                m.Step(new(LB | Right), .1); m.Step(new(LB | Right), 1); m.Step(default, 2);
+                m.Step(new(RB | Up), 3); m.Step(new(RB | Up), 3.46); m.Step(new(RB | Up), 3.67);
+                m.Step(default, 4); o.Expect("NextTab", "PreviousWindow", "PreviousWindow", "PreviousWindow");
+            }, new Profile { TabRepeat = SwitchSpeed.Off, TaskbarRepeat = SwitchSpeed.Fast });
+            var remappedSwitch = new Profile { TabRepeat = SwitchSpeed.Slow };
+            Remap.Apply(remappedSwitch, Left, new(Left, Output.System(ActionKind.PreviousTab)), CollisionChoice.Replace);
+            Run("Single remapped direction keeps its own repeat interval", (m, o) =>
+            {
+                m.Step(new(Left), .1); m.Step(new(Left), .56); m.Step(new(Left), .76);
+                o.Expect("PreviousTab", "PreviousTab");
+                m.Step(new(Left), .83); m.Step(default, 1); o.Expect("PreviousTab");
+            }, remappedSwitch);
+            Run("Diagonal cancels active repeats until neutral", (m, o) =>
+            {
+                m.Step(new(LB | Left), .1); m.Step(new(LB | Left | Up), .6);
+                m.Step(new(LB | Up), .8); m.Step(new(LB | Up), 2); m.Step(default, 2.1);
+                m.Step(new(RB | Right), 3); m.Step(new(RB | Right | Down), 3.5);
+                m.Step(new(RB | Down), 4); m.Step(new(RB | Down), 5); m.Step(default, 6);
+                o.Expect("PreviousTab", "NextApp"); Assert(o.Ends == 2);
             });
             Run("Diagonal, rollover and window picker do not close tabs", (m, o) =>
             {
@@ -224,6 +295,7 @@ internal static class Program
         var s = new Settings();
         try
         {
+            s.Current.TabRepeat = SwitchSpeed.Fast; s.Current.TaskbarRepeat = SwitchSpeed.Off;
             store.Save(s); s.Current.Left.Speed = 2200; store.Save(s);
             Assert(store.Load(out var warning).Current.Left.Speed == 2200 && warning == null);
             File.WriteAllText(store.FileName, "bad data");
@@ -231,6 +303,7 @@ internal static class Program
             var export = Path.Combine(directory, "test.json");
             SettingsStore.Export(export, s.Current);
             var p = SettingsStore.Import(export);
+            Assert(p.TabRepeat == SwitchSpeed.Fast && p.TaskbarRepeat == SwitchSpeed.Off);
             int defaults = Profile.Defaults().Count;
             Assert(p.Left.Speed == 2200 && p.Bindings.Count == defaults);
             var a = p.Bindings.Single(r => r.Source == A);
@@ -288,7 +361,7 @@ internal static class Program
     {
         public readonly List<string> Log = [];
         public readonly HashSet<string> Held = [];
-        public int X, Y, Wheels;
+        public int X, Y, Wheels, Ends;
         public void Expect(params string[] expected)
         {
             if (!Log.SequenceEqual(expected)) throw new Exception($"Expected [{string.Join(", ", expected)}], actual [{string.Join(", ", Log)}]");
@@ -302,7 +375,11 @@ internal static class Program
         }
         public void Key(int vk, bool down) => Push(vk.ToString(), down);
         public void Mouse(MouseKey key, bool down) => Push(key.ToString(), down);
-        public void Desktop(ActionKind kind) => Log.Add(kind.ToString());
+        public void Desktop(ActionKind kind, DesktopPhase phase = DesktopPhase.Press)
+        {
+            if (phase != DesktopPhase.Release) Log.Add(kind.ToString());
+            else Ends++;
+        }
         public void Move(int x, int y) { X += x; Y += y; }
         public void Wheel(int steps, bool horizontal) => Wheels += steps;
     }

@@ -12,6 +12,7 @@ public sealed class Preferences
     public bool Tray { get; set; } = true;
     public bool RememberEnabled { get; set; } = true;
     public bool Enabled { get; set; } = true;
+    public bool SayItCompatibility { get; set; }
     public bool AutoReconnect { get; set; } = true;
     public bool ConnectionNotice { get; set; }
     public bool LowBatteryNotice { get; set; } = true;

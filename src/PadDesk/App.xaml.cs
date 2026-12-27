@@ -65,6 +65,7 @@ internal sealed class DeskSession : IDisposable
     readonly Dictionary<string, long> lastMessage = [];
     DesktopActions? desktop;
     InputHost? input;
+    SayItBridge? sayIt;
     MainWindow? window;
     WinForms.NotifyIcon? tray;
     Drawing.Icon? icon;
@@ -87,6 +88,7 @@ internal sealed class DeskSession : IDisposable
         desktop = new DesktopActions(Notify);
         input = new InputHost(Settings, new WindowsOutput(desktop.Post, Notify), Notify, desktop.Cancel,
             statusChanged: QueueUpdate);
+        ConfigureSayIt();
         SystemEvents.UserPreferenceChanged += DesktopThemeChanged;
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
@@ -155,13 +157,25 @@ internal sealed class DeskSession : IDisposable
     public void Apply(bool engine = true, bool rebuild = true)
     {
         Log.Verbose = Settings.General.VerboseLog;
-        if (engine) input?.Configure(Settings);
+        if (engine)
+        {
+            input?.Configure(Settings);
+            ConfigureSayIt();
+        }
         if (rebuild)
         {
             ApplyTray();
             Changed?.Invoke();
         }
         SaveSoon();
+    }
+    public bool SayItActive => sayIt?.Active == true;
+    void ConfigureSayIt()
+    {
+        if (Settings.General is { Enabled: true, SayItCompatibility: true } && input != null)
+            sayIt ??= new SayItBridge(input.PostRightAlt, Notify,
+                () => dispatcher.BeginInvoke(() => window?.Refresh(true)));
+        else Interlocked.Exchange(ref sayIt, null)?.Dispose();
     }
     public void SaveSoon()
     {
@@ -264,6 +278,7 @@ internal sealed class DeskSession : IDisposable
     }
     public void StopInput()
     {
+        Interlocked.Exchange(ref sayIt, null)?.Dispose();
         Interlocked.Exchange(ref input, null)?.Dispose();
         Interlocked.Exchange(ref desktop, null)?.Dispose();
     }

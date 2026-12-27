@@ -2,13 +2,15 @@ using System.Numerics;
 
 namespace PadDesk.Core;
 
+public enum DesktopPhase { Press, Repeat, Release }
+
 public interface IOutput
 {
     void Key(int vk, bool down);
     void Mouse(MouseKey button, bool down);
     void Move(int x, int y);
     void Wheel(int steps, bool horizontal);
-    void Desktop(ActionKind kind);
+    void Desktop(ActionKind kind, DesktopPhase phase = DesktopPhase.Press);
 }
 
 public readonly record struct RepeatTiming(double Delay = .5, double Interval = .04);
@@ -48,10 +50,11 @@ public sealed class Mapper
     public float LeftFloor => leftRest.Floor;
     public float RightFloor => rightRest.Floor;
     public PadKey BlockedSticks => axisBlocked;
-    sealed class Rule(Mapping map)
+    sealed class Rule(Mapping map, Profile profile)
     {
         public readonly PadKey Mask = map.Source;
         public readonly Output Target = map.Target;
+        public readonly double SwitchInterval = (profile.SwitchIntervalMs(map.Target.Kind) ?? 0) / 1000d;
         public bool Active;
         public bool Want;
         public bool Defer;
@@ -91,7 +94,7 @@ public sealed class Mapper
         this.output = output;
         this.repeat = repeat ?? new RepeatTiming(.5, .04);
         var items = profile.Bindings.Where(profile.Active).OrderByDescending(b => Pad.Count(b.Source))
-            .ThenBy(b => (uint)b.Source).Select(b => new Rule(b)).ToArray();
+            .ThenBy(b => (uint)b.Source).Select(b => new Rule(b, profile)).ToArray();
         rules = items.Where(i => !i.Target.IsAxis).ToArray();
         axes = items.Where(i => i.Target.IsAxis).ToArray();
         // An unbound modifier (RB in the stock layout) doesn't delay a normal key.
@@ -119,18 +122,23 @@ public sealed class Mapper
         if (code > 256) output.Mouse((MouseKey)(code - 256), down);
         else output.Key(code, down);
     }
+    // Legacy Alt and explicit left Alt drive the same physical key. Retain the
+    // original down code for key-up even when another binding releases last.
+    static int HoldSlot(int code) => code == 0x12 ? 0xA4 : code;
     void Press(int code)
     {
-        if (held[code]++ != 0) return;
+        if (held[HoldSlot(code)]++ != 0) return;
         releaseOrder[heldCount++] = code;
         Send(code, true);
     }
     void Release(int code)
     {
-        if (held[code] == 0 || --held[code] != 0) return;
+        int slot = HoldSlot(code);
+        if (held[slot] == 0 || --held[slot] != 0) return;
         for (int i = heldCount - 1; i >= 0; --i)
         {
-            if (releaseOrder[i] != code) continue;
+            if (HoldSlot(releaseOrder[i]) != slot) continue;
+            code = releaseOrder[i];
             Array.Copy(releaseOrder, i + 1, releaseOrder, i, heldCount - i - 1);
             --heldCount;
             break;
@@ -151,7 +159,7 @@ public sealed class Mapper
     void Start(Rule r, double time)
     {
         r.Active = true;
-        r.Next = time + repeat.Delay;
+        r.Next = time + (r.SwitchInterval > 0 ? .45 : repeat.Delay);
         var target = r.Target;
         switch (target.Kind)
         {
@@ -178,6 +186,7 @@ public sealed class Mapper
     {
         r.Active = false;
         var target = r.Target;
+        if (r.SwitchInterval > 0) output.Desktop(target.Kind, DesktopPhase.Release);
         switch (target.Kind)
         {
             case ActionKind.Keys:
@@ -196,7 +205,15 @@ public sealed class Mapper
     }
     void Repeat(Rule r, double now)
     {
-        if (!r.Target.Repeat || r.Next > now) return;
+        if (r.Next > now) return;
+        if (r.SwitchInterval > 0)
+        {
+            // Never catch up missed ticks in a burst after a slow frame.
+            r.Next = now + r.SwitchInterval;
+            output.Desktop(r.Target.Kind, DesktopPhase.Repeat);
+            return;
+        }
+        if (!r.Target.Repeat) return;
         r.Next = now + repeat.Interval;
         if (r.Target.Kind == ActionKind.Keys) output.Key(r.Target.Keys[^1], true);
         if (r.Target.Kind is ActionKind.Wheel or ActionKind.HorizontalWheel)
@@ -209,10 +226,14 @@ public sealed class Mapper
         while (heldCount > 0)
         {
             int code = releaseOrder[--heldCount];
-            held[code] = 0;
+            held[HoldSlot(code)] = 0;
             Send(code, false);
         }
-        foreach (var rule in rules) rule.Active = rule.Want = rule.Pending = false;
+        foreach (var rule in rules)
+        {
+            if (rule.Active && rule.SwitchInterval > 0) Stop(rule);
+            rule.Active = rule.Want = rule.Pending = false;
+        }
         consumed = Buttons = lastL = lastR = 0;
         axisBlocked = Pad.Sticks;
         leftRest = rightRest = default;
@@ -266,11 +287,13 @@ public sealed class Mapper
                 r.Want = false;
             // Never let a diagonal or rolling from left to up accidentally close a tab.
             // Consume the whole gesture until the D-pad returns to neutral.
-            if (r.Want && r.Target.FeatureGroup == Feature.BrowserTabs && (r.Mask & Directions) != 0)
+            if (r.Want && (r.Target.FeatureGroup is Feature.BrowserTabs or Feature.Taskbar) && (r.Mask & Directions) != 0)
             {
-                consumed |= r.Mask;
-                if (Pad.Count(down & Directions) != 1 || (previous & Directions) != 0)
+                if (Pad.Count(down & Directions) != 1 || (!r.Active && !r.Pending && (previous & Directions) != 0))
+                {
+                    consumed |= r.Mask;
                     r.Want = false;
+                }
             }
             if (!r.Want) continue;
             if (r.IsCombo) consumed |= r.Mask;

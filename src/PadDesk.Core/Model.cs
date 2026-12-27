@@ -21,6 +21,7 @@ public enum ActionKind
 public enum MouseKey { Left = 1, Right, Middle, Back, Forward }
 public enum ThemeMode { System, Light, Dark }
 public enum Feature { Picker, Taskbar, Focus, Scrolling, BrowserTabs }
+public enum SwitchSpeed { Off, Slow, Normal, Fast }
 
 public readonly record struct PadFrame(PadKey Buttons, float LT = 0, float RT = 0,
     Vector2 Left = default, Vector2 Right = default)
@@ -152,6 +153,8 @@ public sealed class Profile
     public float TriggerDown { get; set; } = .24f;
     public float TriggerUp { get; set; } = .12f;
     public int WheelSpeed { get; set; } = 14;
+    public SwitchSpeed TabRepeat { get; set; } = SwitchSpeed.Normal;
+    public SwitchSpeed TaskbarRepeat { get; set; } = SwitchSpeed.Normal;
     public HashSet<Feature> Disabled { get; set; } = [];
     public List<Mapping> Bindings { get; set; } = Defaults();
 
@@ -177,13 +180,23 @@ public sealed class Profile
         new(PadKey.RB | PadKey.RightStick, Output.System(ActionKind.Scroll))
     ];
 
+    // Null means the action has no navigation repeat. Zero is an explicit opt-out.
+    public int? SwitchIntervalMs(ActionKind kind) => kind switch
+    {
+        ActionKind.PreviousTab or ActionKind.NextTab =>
+            TabRepeat switch { SwitchSpeed.Slow => 260, SwitchSpeed.Normal => 160, SwitchSpeed.Fast => 100, _ => 0 },
+        ActionKind.PreviousApp or ActionKind.NextApp or ActionKind.PreviousWindow or ActionKind.NextWindow =>
+            TaskbarRepeat switch { SwitchSpeed.Slow => 450, SwitchSpeed.Normal => 300, SwitchSpeed.Fast => 200, _ => 0 },
+        _ => null
+    };
     public Mapping? Find(PadKey key) => Bindings.FirstOrDefault(b => b.Source == key);
     public bool Active(Mapping binding) => binding.Enabled && (binding.Target.FeatureGroup is not Feature f || !Disabled.Contains(f));
     public void Verify()
     {
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 40 || Left?.Valid() != true || Right?.Valid() != true
             || !(TriggerUp >= .01f && TriggerDown <= .98f && TriggerDown - TriggerUp >= .009f)
-            || WheelSpeed is < 1 or > 60 || Disabled == null || !Disabled.All(Enum.IsDefined)
+            || WheelSpeed is < 1 or > 60 || !Enum.IsDefined(TabRepeat) || !Enum.IsDefined(TaskbarRepeat)
+            || Disabled == null || !Disabled.All(Enum.IsDefined)
             || Bindings == null || Bindings.Count > 200
             || Bindings.Any(b => b?.Target?.ValidFor(b.Source) != true)
             || Bindings.Select(x => x.Source).Distinct().Count() != Bindings.Count)

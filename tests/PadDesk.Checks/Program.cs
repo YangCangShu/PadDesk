@@ -1,6 +1,7 @@
 using PadDesk;
 using PadDesk.Core;
 using System.Numerics;
+using System.Windows.Input;
 
 internal static class Program
 {
@@ -13,6 +14,25 @@ internal static class Program
     static void Main()
     {
         Check(WindowsOutput.PacketSize == 40, "x64 INPUT layout");
+        var pending = new SwitchRepeats();
+        int held = pending.TryBegin(ActionKind.NextWindow)!.Value;
+        Check(pending.Current(ActionKind.NextWindow, held) && pending.TryBegin(ActionKind.NextWindow) == null,
+            "slow taskbar lookups cannot accumulate repeats");
+        pending.End(ActionKind.NextWindow);
+        Check(!pending.Current(ActionKind.NextWindow, held), "release invalidates an in-flight window repeat");
+        pending.Complete();
+        Check(pending.TryBegin(ActionKind.NextWindow) is int next && next != held,
+            "a new hold gets a fresh window request");
+        int leftAlt = BindingDialog.VirtualKey(Key.LeftAlt), rightAlt = BindingDialog.VirtualKey(Key.RightAlt);
+        Check(leftAlt == 0xA4 && rightAlt == 0xA5 &&
+            BindingDialog.Recorded([rightAlt]).SameAs(Output.Key(165)), "record standalone left and right Alt independently");
+        Check(BindingDialog.Recorded([65, rightAlt, leftAlt]).Keys.SequenceEqual(new[] {165,164,65}) &&
+            ActionLibrary.Label(BindingDialog.Recorded([13, rightAlt])) == "右 Alt + Enter", "both Alt keys precede the main key");
+        Check(new[] { 18, leftAlt, rightAlt }.All(vk => ActionLibrary.All.Any(e => e.Output.SameAs(Output.Key(vk)))) &&
+            ActionLibrary.KeyName(18) == "Alt" && ActionLibrary.KeyName(leftAlt) == "左 Alt", "library retains legacy and sided Alt entries");
+        Check(WindowsOutput.KeyStroke(leftAlt, true) == (0x38, 0u) && WindowsOutput.KeyStroke(leftAlt, false) == (0x38, 2u) &&
+            WindowsOutput.KeyStroke(rightAlt, true) == (0x38, 1u) && WindowsOutput.KeyStroke(rightAlt, false) == (0x38, 3u),
+            "right Alt alone uses the extended flag on both down and up");
         Check(PadDesk.Windows.BrowserWindow("msedge","Chrome_WidgetWin_1") &&
             PadDesk.Windows.BrowserWindow("firefox","MozillaWindowClass") &&
             !PadDesk.Windows.BrowserWindow("ChatGPT","Chrome_WidgetWin_1") &&
@@ -38,6 +58,70 @@ internal static class Program
         TestIdleSampling();
         TestOverview();
         TestPreviewNotifications();
+        TestSayIt();
+    }
+    static void TestSayIt()
+    {
+        Check(SayItBridge.IsPhysicalRightAlt(165, 0x21) && SayItBridge.IsPhysicalRightAlt(165, 0x81) &&
+            !SayItBridge.IsPhysicalRightAlt(164, 0x20) && !SayItBridge.IsPhysicalRightAlt(165, 0x31) &&
+            !SayItBridge.IsPhysicalRightAlt(165, 0x03) && !SayItBridge.IsPhysicalRightAlt(124, 0),
+            "only physical right Alt, no injected Alt or F13 recursion");
+        var (release, pressKey) = WindowsOutput.SayItPackets();
+        Check(release is { Vk: 0xA5, Scan: 0x38, Flags: 3 } && pressKey is { Vk: 124, Flags: 0, Extra: 0 },
+            "physical right Alt sends extended right Alt up before a bare F13 down");
+        Check(SayItBridge.IsContextRelease(0x91, release.Extra) &&
+            !SayItBridge.IsContextRelease(0x91, 0) && !SayItBridge.IsContextRelease(0x81, SayItBridge.AltUpTag) &&
+            !SayItBridge.IsContextRelease(0x31, SayItBridge.AltUpTag),
+            "only the bridge's own injected Alt-up clears the Alt context");
+        Check(ActionLibrary.All.Any(e => e.Shortcut == "F13" && e.Output.SameAs(Output.Key(124))) &&
+            ActionLibrary.All.Any(e => e.Shortcut == "F24"), "F13 through F24 are selectable");
+        var settings = new Settings();
+        Check(!settings.General.SayItCompatibility, "keyboard bridge is opt-in");
+        settings.General.AutoReconnect = false;
+        settings.General.SayItCompatibility = true;
+        Remap.Apply(settings.Current, PadKey.Menu, new(PadKey.Menu, Output.Key(124)), CollisionChoice.Replace);
+        int connected = 0, menu = 0;
+        bool Read(int slot, out PadFrame frame)
+        {
+            frame = new(Volatile.Read(ref menu) != 0 ? PadKey.Menu : 0);
+            return slot == 0 && Volatile.Read(ref connected) != 0;
+        }
+        var sink = new Fake();
+        using var host = new InputHost(settings, sink, Console.WriteLine, read: Read, power: _ => Battery.Full);
+        var press = new RightAltPress(host.PostRightAlt);
+        bool Edge(bool down, bool modified = false) => press.Handle(down, modified);
+        bool Count(int n) => SpinWait.SpinUntil(() => sink.F13.Count >= n, 1200) &&
+            sink.F13.SequenceEqual(Enumerable.Range(0, n).Select(i => i % 2 == 0));
+        Check(!Edge(true,true) && !Edge(true) && !Edge(false), "modified right Alt passes through the entire press");
+        Check(Edge(true) && Edge(true) && Edge(false) && Count(2), "offline keyboard tap preserves both edges, no repeat");
+        Volatile.Write(ref connected, 1);
+        host.Probe();
+        Check(SpinWait.SpinUntil(() => host.Status.Connected && !host.Status.Waiting, 1200), "ready for combined keyboard and Menu");
+        Volatile.Write(ref menu, 1);
+        Check(Count(3) && Edge(true), "Menu down produces F13");
+        Volatile.Write(ref connected, 0);
+        Check(SpinWait.SpinUntil(() => !host.Status.Connected, 1200) && Count(3) && Edge(false) && Count(4),
+            "losing the controller leaves a physical Alt hold intact");
+        Check(Edge(true) && Count(5), "physical right Alt starts a fresh hold");
+        using (host.Pause())
+        {
+            Check(Count(6) && Edge(false) && !Edge(true) && !Edge(false), "remapping releases F13 and allows right Alt recording");
+        }
+        Check(SpinWait.SpinUntil(() => !host.Status.Paused, 1000) && Edge(true) && Count(7), "right Alt resumes after recording");
+        press.Reset();
+        Check(Count(8), "detaching SayIt releases F13");
+        settings.General.SayItCompatibility = false;
+        host.Configure(settings);
+        Check(!Edge(true) && !Edge(false), "disabled compatibility leaves keyboard unchanged");
+        Volatile.Write(ref connected, 1);
+        Volatile.Write(ref menu, 0);
+        host.Probe();
+        Check(SpinWait.SpinUntil(() => host.Status.Connected && !host.Status.Waiting, 1200), "controller reconnected");
+        Volatile.Write(ref menu, 1);
+        Check(Count(9), "explicit Menu binding works independently");
+        settings.General.Enabled = false;
+        host.Configure(settings);
+        Check(Count(10) && !Edge(true) && !Edge(false), "master off releases Menu and stops forwarding");
     }
     static void TestOverview()
     {
@@ -189,10 +273,11 @@ internal static class Program
     {
         public volatile bool LeftDown;
         public int Moves;
-        public void Key(int vk, bool down) { }
+        public readonly System.Collections.Concurrent.ConcurrentQueue<bool> F13 = new();
+        public void Key(int vk, bool down) { if (vk == 124) F13.Enqueue(down); }
         public void Mouse(MouseKey button, bool down) { LeftDown = down; }
         public void Wheel(int steps, bool horizontal) { }
-        public void Desktop(ActionKind kind) { }
+        public void Desktop(ActionKind kind, DesktopPhase phase = DesktopPhase.Press) { }
         public void Move(int x, int y) => Interlocked.Increment(ref Moves);
     }
 }

@@ -28,7 +28,7 @@ footer{display:flex;justify-content:space-between;color:var(--sub);font-size:13p
 </head>
 <body><main>
 <header id="top"><svg viewBox="0 0 256 256" aria-hidden="true"><rect rx="56" width="256" height="256" fill="#535adb"/><path d="M31 167C36 114 48 63 85 63C114 63 120 76 163 65C208 55 217 117 223 153C230 201 202 210 174 176L158 158H95L73 184Q31 217 31 167" fill="white"/><path d="M65 114H102M84 95V133" fill="none" stroke="#535adb" stroke-linecap="round" stroke-width="14"/><circle cx="158" cy="124" r="10" fill="#535adb"/><circle cx="182" cy="101" r="10" fill="#535adb"/></svg>
-<div><h1>PadDesk 使用说明</h1><small>Xbox 手柄桌面控制器　·　Windows x64　·　1.0.3</small></div></header>
+<div><h1>PadDesk 使用说明</h1><small>Xbox 手柄桌面控制器　·　Windows x64　·　1.0.7</small></div></header>
 <nav><a href="#start">快速开始</a><a href="#keys">默认键位</a><a href="#remap">自定义改键</a><a href="#stick">调节手感</a><a href="#system">常规设置</a><a href="#faq">常见问题</a></nav>
 
 <section id="start"><h2>第一次使用</h2>
@@ -49,11 +49,11 @@ footer{display:flex;justify-content:space-between;color:var(--sub);font-size:13p
 <tr><td>十字键</td><td>键盘方向键，按住可重复。</td></tr>
 <tr><td>View / Menu</td><td>后退 / 前进。分别是中间的双窗口键和三横线键，模拟鼠标两枚侧键。</td></tr>
 <tr><td>L3 / R3</td><td>按下左摇杆聚焦当前应用的输入框。按下右摇杆发送 Alt + Enter。</td></tr>
-<tr><td>LB + ← / →</td><td>浏览器在前台时，按住 LB，按十字键左右切换相邻标签页。</td></tr>
+<tr><td>LB + ← / →</td><td>浏览器在前台时，按住 LB，点按左右切换相邻标签页，长按连续切换。</td></tr>
 <tr><td>LB + ↑ / ↓</td><td>上关闭当前标签页，下恢复最近关闭的标签页。每次按键只执行一次，连续操作需先松开十字键。关闭最后一个标签时浏览器可能会关闭窗口。</td></tr>
 <tr><td>LB + 左摇杆</td><td>推左摇杆打开系统 Alt + Tab，松 LB 确认，按 B 取消。轻按 LB 快速切到上一个窗口。</td></tr>
-<tr><td>RB + ← / →</td><td>按住 RB 后按方向键，按任务栏顺序切换运行中的应用。</td></tr>
-<tr><td>RB + ↑ / ↓</td><td>在当前应用的多个窗口之间切换。</td></tr>
+<tr><td>RB + ← / →</td><td>按任务栏顺序切换运行中的应用，长按连续切换。</td></tr>
+<tr><td>RB + ↑ / ↓</td><td>在当前应用的多个窗口之间切换，长按连续切换。</td></tr>
 <tr><td>RB + 右摇杆</td><td>上下推以连续滚动。松开 RB 后先让右摇杆回中，再移动光标。</td></tr>
 </tbody></table>
 <p class="note">第三方截图可以直接使用 LT 拖拽。先用自定义快捷键调出 QQ 或微信的截图工具，移到起点，按住 LT 并推摇杆，松开 LT 完成框选。是否需要按 Enter 确认由截图软件决定。</p>
@@ -65,7 +65,15 @@ footer{display:flex;justify-content:space-between;color:var(--sub);font-size:13p
 <h3>先选电脑动作</h3>
 <p>打开“按键映射 → 快捷键库”，搜索动作名称或快捷键，例如“复制”“Alt+Enter”“音量”“中键”。选择后按一下手柄按键，或者同时按住两个手柄键再松开。也可以使用两个下拉框直接选择。</p>
 <h3>录制全局快捷键</h3>
+<p>录制时会区分左 Alt 和右 Alt。也可在快捷键库搜索“右 Alt”，或在“手动组合”中选择 Alt 的左右侧。只绑定修饰键时，主键选“无主键”。已保存的通用 Alt 快捷键保持原样。</p>
 <p>用“新增绑定 → 手动组合”选择 Ctrl、Alt、Shift、Win 和主键。系统或其他应用已注册的快捷键可能无法在录制框直接捕获，手动组合可避免误触发。新建鼠标中键、横向滚轮或自定义截图绑定时，可以选空闲组合，例如 <kbd>RB + A</kbd>。</p>
+<h3>让实体右 Alt 和手柄共用 SayIt</h3>
+<p>在 SayIt 中把说话快捷键设为 F13。在 PadDesk 的“增强功能”里开启“SayIt 兼容”，将 Menu 或其他手柄按键绑定到 F13。手柄和实体右 Alt 都可轻按或长按，同时按住时最后松开的键才结束长按。</p>
+<p>兼容开关默认关闭，适用于所有方案。开启后，PadDesk 仅在检测到 SayIt 运行且映射开启时转发实体右 Alt，不需要手柄连接。录制和校准期间暂停转发。先按 Ctrl、Shift、左 Alt 或 Win 再按右 Alt 会保留原键。单独按下右 Alt 会立即触发 F13，其他 Alt 快捷键请用左 Alt。</p>
+<p>关闭兼容开关仅停止实体键盘转发，手柄的 F13 绑定仍保留。若要脱离 PadDesk 使用实体右 Alt，请在 SayIt 中把说话快捷键改回右 Alt。</p>
+<h3>长按连续切换</h3>
+<p>按住肩键再按十字键，立即切换一次。方向键按住 450 毫秒后开始连切，松开任一键即停止。切换方向前先松开十字键。斜向按压会中止连切，关闭和恢复标签页始终只触发一次。</p>
+<p>“增强功能”里的“浏览器标签页”和“任务栏应用切换”可分别选择关闭、慢速、标准或快速。标准间隔分别为 160 和 300 毫秒，设置随方案保存。窗口响应较慢时会跳过多余的切换请求。</p>
 <h3>处理冲突与长按</h3>
 <ul>
 <li>同一个手柄输入只能关联一个动作。冲突时可替换或取消，有另一个兼容绑定时可交换。多个输入可以输出同一个动作。</li>

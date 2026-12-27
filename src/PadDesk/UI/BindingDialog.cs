@@ -14,6 +14,7 @@ internal sealed class BindingDialog : Window
     readonly TextBlock preview = Text("", 16, "AccentText", FontWeights.SemiBold);
     readonly TextBlock hint = Text("", 12.5, "Sub", wrap: true);
     readonly CheckBox repeat;
+    readonly TextBlock repeatLabel = Text("长按重复", 12, "Sub");
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     readonly PadKey[] choices = [PadKey.None, .. Pad.Controls];
     readonly HashSet<int> keyDown = [];
@@ -47,7 +48,7 @@ internal sealed class BindingDialog : Window
         var entry = Stack(Split(Section("\uE7FC", "手柄输入"), padButton),
             Row(first, Text("＋", 14, "Quiet").Margin(12, 0, 12), second).Margin(top: 9),
             Line(13), Split(Section("\uE765", "目标动作"), Row(Btn("手动组合", ManualKeys).Margin(right: 8), keyButton)),
-            Split(preview, Row(Text("长按重复", 12, "Sub").Margin(right: 8), repeat)).Margin(top: 9));
+            Split(preview, Row(repeatLabel.Margin(right: 8), repeat)).Margin(top: 9));
         var library = MainWindow.Library(e => SelectTarget(e.Output), 0, output);
         var cancel = Btn("取消", Close);
         submit = Btn("保存绑定", Save, "Primary");
@@ -101,27 +102,44 @@ internal sealed class BindingDialog : Window
         var dialog = new Window();
         DialogStyle(dialog, this, "手动组合快捷键", 530, 332);
         dialog.ResizeMode = ResizeMode.NoResize;
-        var mods = new[] { 17, 18, 16, 91 };
+        var mods = new[] { 17, 16, 91 };
+        int[][] altChoices = [[], [18], [0xA4], [0xA5], [0xA4, 0xA5]];
+        int alt = Array.FindLastIndex(altChoices, choice => choice.All(vk => target?.Keys.Contains(vk) == true));
         var modifiers = new Dictionary<int, CheckBox>();
         var bar = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 4 };
         var result = Text("", 15, "AccentText", FontWeights.SemiBold);
+        var accept = Btn("选用快捷键", () => dialog.DialogResult = true, "Primary");
         var available = Enumerable.Range(65, 26).Concat(Enumerable.Range(48, 10)).Concat(Enumerable.Range(112, 24))
             .Concat(new[] { 13, 8, 9, 27, 32, 33, 34, 35, 36, 37, 38, 39, 40, 44, 45, 46, 19, 20, 93, 144, 145 })
             .Concat(Enumerable.Range(96, 16)).Concat(Enumerable.Range(166, 14))
-            .Concat(new[] { 186, 187, 188, 189, 190, 191, 192, 219, 220, 221, 222 }).ToArray();
-        int selected = Array.IndexOf(available, target?.Keys.LastOrDefault() ?? 0);
-        var main = Choice(available.Select(ActionLibrary.KeyName).ToArray(), Math.Max(0, selected), i => { selected = i; UpdatePreview(); }, 148).Named("主键");
+            .Concat(new[] { 186, 187, 188, 189, 190, 191, 192, 219, 220, 221, 222, 0 }).ToArray();
+        int selected = target?.Kind == ActionKind.Keys ? Array.IndexOf(available, target.Keys.LastOrDefault(k => !IsModifier(k))) : 0;
+        var main = Choice(available.Select(vk => vk == 0 ? "无主键" : ActionLibrary.KeyName(vk)).ToArray(),
+            Math.Max(0, selected), i => { selected = i; UpdatePreview(); }, 148).Named("主键");
         selected = main.SelectedIndex;
         foreach (int mod in mods)
         {
             var item = Switch(target?.Keys.Contains(mod) == true, _ => UpdatePreview(), ActionLibrary.KeyName(mod));
             modifiers[mod] = item; bar.Children.Add(Row(Text(ActionLibrary.KeyName(mod), 13, "Sub").Margin(right: 7), item));
         }
-        Output Combination() => Output.Key(mods.Where(m => modifiers[m].IsChecked == true).Append(available[selected]).ToArray());
-        void UpdatePreview() => result.Text = ActionLibrary.Label(Combination());
+        bar.Children.Add(Choice(["无 Alt", "Alt", "左 Alt", "右 Alt", "左右 Alt"], alt,
+            i => { alt = i; UpdatePreview(); }, 108).Named("Alt 键"));
+        Output Combination()
+        {
+            var chord = mods.Where(m => modifiers[m].IsChecked == true).ToList();
+            chord.InsertRange(modifiers[17].IsChecked == true ? 1 : 0, altChoices[alt]);
+            if (available[selected] != 0) chord.Add(available[selected]);
+            return Output.Key(chord.ToArray());
+        }
+        void UpdatePreview()
+        {
+            var action = Combination();
+            accept.IsEnabled = action.Keys.Length > 0;
+            result.Text = accept.IsEnabled ? ActionLibrary.Label(action) : "请选择至少一个按键";
+        }
         UpdatePreview();
         var cancel = Btn("取消", dialog.Close); cancel.IsCancel = true;
-        var controls = Row(cancel, Btn("选用快捷键", () => dialog.DialogResult = true, "Primary").Margin(left: 10));
+        var controls = Row(cancel, accept.Margin(left: 10));
         controls.HorizontalAlignment = HorizontalAlignment.Right;
         dialog.Content = Stack(Labels("手动组合", "适合 QQ、微信截图等已注册的全局快捷键，设置时不会触发目标软件。", 17),
             bar.Margin(top: 20, bottom: 18), Split(result, main), Line(17), controls).Margin(24, 22, 24, 16);
@@ -155,18 +173,21 @@ internal sealed class BindingDialog : Window
             if (!Pad.Valid(code)) hint.Text = "请录制一个按键，或最多两个不同的组合按键。";
         }
     }
-    static int Virtual(KeyEventArgs e)
+    static int Virtual(KeyEventArgs e) =>
+        VirtualKey(e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key);
+
+    internal static int VirtualKey(Key k) => k switch
     {
-        var k = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-        return KeyInterop.VirtualKeyFromKey(k) switch
-        {
-            0xA0 or 0xA1 => 16,
-            0xA2 or 0xA3 => 17,
-            0xA4 or 0xA5 => 18,
-            0x5C => 0x5B,
-            var key => key
-        };
-    }
+        Key.LeftAlt => 0xA4,
+        Key.RightAlt => 0xA5,
+        Key.LeftShift or Key.RightShift => 16,
+        Key.LeftCtrl or Key.RightCtrl => 17,
+        Key.RWin => 0x5B,
+        _ => KeyInterop.VirtualKeyFromKey(k)
+    };
+    static bool IsModifier(int vk) => vk is 16 or 17 or 18 or 91 or 0xA4 or 0xA5;
+    internal static Output Recorded(IEnumerable<int> keys) =>
+        Output.Key(keys.OrderByDescending(IsModifier).ToArray());
     void KeyPressed(object sender, KeyEventArgs e)
     {
         if (recording != Recorder.Keyboard)
@@ -189,7 +210,7 @@ internal sealed class BindingDialog : Window
         keyDown.Remove(Virtual(e));
         if (keyDown.Count == 0 && keys.Count > 0)
         {
-            SelectTarget(Output.Key(keys.OrderBy(k => k is 16 or 17 or 18 or 91 ? 0 : 1).ToArray()));
+            SelectTarget(Recorded(keys));
         }
     }
     string? Validation()
@@ -206,6 +227,14 @@ internal sealed class BindingDialog : Window
     {
         preview.Text = recording == Recorder.Keyboard ? "等待键盘输入…" : target == null ? "未选择" : ActionLibrary.Label(target);
         repeat.IsEnabled = target?.Kind is ActionKind.Keys or ActionKind.Wheel or ActionKind.HorizontalWheel;
+        int? interval = target == null ? null : profile.SwitchIntervalMs(target.Kind);
+        repeat.Visibility = interval == null ? Visibility.Visible : Visibility.Collapsed;
+        repeatLabel.Text = interval switch
+        {
+            null => "长按重复",
+            0 => "长按连切已关闭 · 在增强功能中设置",
+            _ => $"长按连切 {interval} 毫秒 · 在增强功能中设置"
+        };
         var issue = Validation();
         submit.IsEnabled = issue == null;
         var occupant = Source == original ? null : profile.Find(Source);

@@ -17,7 +17,9 @@ internal static class ActionLibrary
         0x0D => "Enter",
         0x10 or 0xA0 or 0xA1 => "Shift",
         0x11 or 0xA2 or 0xA3 => "Ctrl",
-        0x12 or 0xA4 or 0xA5 => "Alt",
+        0x12 => "Alt",
+        0xA4 => "左 Alt",
+        0xA5 => "右 Alt",
         0x1B => "Esc",
         0x20 => "Space",
         0x21 => "Page Up",
@@ -99,7 +101,7 @@ internal static class ActionLibrary
         void Add(string cat, string label, Output o) => entries.Add(new(cat, label == "" ? Label(o) : label, o));
         void Key(string cat, string label, params int[] vks) => Add(cat, label, Output.Key(vks));
         const string key = "键盘", mouse = "鼠标", edit = "编辑", sys = "系统", special = "增强", media = "媒体", nav = "导航";
-        foreach (int vk in new[] { 13, 27, 32, 8, 9, 46, 36, 35, 33, 34, 37, 38, 39, 40, 45, 44, 20, 16, 17, 18, 91 }) Key(key, "", vk);
+        foreach (int vk in new[] { 13, 27, 32, 8, 9, 46, 36, 35, 33, 34, 37, 38, 39, 40, 45, 44, 20, 16, 17, 18, 0xA4, 0xA5, 91 }) Key(key, "", vk);
         foreach (var m in Enum.GetValues<MouseKey>()) Add(mouse, "", Output.Mouse(m));
         foreach (int i in new[] { 1, -1 }) { Add(mouse, "", Output.Wheel(i)); Add(mouse, "", Output.Wheel(i, true)); }
         Add(mouse, "", Output.System(ActionKind.Pointer));
@@ -114,7 +116,7 @@ internal static class ActionLibrary
         Key(nav, "浏览器前进", 167); Key(nav, "刷新", 116); Key(nav, "切换标签页", 17, 9); Key(nav, "恢复关闭的标签页", 17, 16, 84);
         foreach (int i in new[] { 173, 174, 175, 176, 177, 178, 179 })
             Add(media, "", Output.Key(i) with { Repeat = i is 174 or 175 });
-        foreach (int vk in Enumerable.Range(112, 12).Concat(Enumerable.Range(65, 26)).Concat(Enumerable.Range(48, 10)))
+        foreach (int vk in Enumerable.Range(112, 24).Concat(Enumerable.Range(65, 26)).Concat(Enumerable.Range(48, 10)))
             Key(key, "", vk);
         return entries;
     }

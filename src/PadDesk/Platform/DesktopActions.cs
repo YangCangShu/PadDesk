@@ -10,10 +10,11 @@ namespace PadDesk;
 internal sealed class DesktopActions : IDisposable
 {
     readonly BlockingCollection<Request> queue = new(8);
-    readonly record struct Request(ActionKind Kind, nint Window, int Generation, long Time);
+    readonly record struct Request(ActionKind Kind, nint Window, int Generation, long Time, int? Hold);
     readonly Thread worker;
     readonly Action<string> notify;
     readonly WindowGroups groups = new();
+    readonly SwitchRepeats repeats = new();
     int generation;
     public DesktopActions(Action<string> notify)
     {
@@ -22,18 +23,29 @@ internal sealed class DesktopActions : IDisposable
         worker.SetApartmentState(ApartmentState.MTA);
         worker.Start();
     }
-    public void Post(ActionKind kind) =>
-        queue.TryAdd(new(kind, Windows.Foreground, Volatile.Read(ref generation), Environment.TickCount64));
+    public void Post(ActionKind kind, DesktopPhase phase)
+    {
+        if (phase == DesktopPhase.Release) { repeats.End(kind); return; }
+        int? hold = null;
+        if (phase == DesktopPhase.Repeat)
+        {
+            hold = repeats.TryBegin(kind);
+            if (hold == null) return;
+        }
+        if (!queue.TryAdd(new(kind, Windows.Foreground, Volatile.Read(ref generation), Environment.TickCount64, hold))
+            && hold != null) repeats.Complete();
+    }
     public void Cancel() => Interlocked.Increment(ref generation);
     void Process()
     {
         foreach (var r in queue.GetConsumingEnumerable())
         {
-            bool Valid() => r.Window != 0 && r.Window == Windows.Foreground && r.Generation == Volatile.Read(ref generation)
+            bool Valid() => (r.Hold == null || repeats.Current(r.Kind, r.Hold.Value))
+                && r.Window != 0 && r.Window == Windows.Foreground && r.Generation == Volatile.Read(ref generation)
                 && Environment.TickCount64 - r.Time < 1800;
-            if (!Valid()) continue;
             try
             {
+                if (!Valid()) continue;
                 if (r.Kind == ActionKind.FocusEditor)
                 {
                     var result = EditorFinder.Find(r.Window);
@@ -57,6 +69,7 @@ internal sealed class DesktopActions : IDisposable
                 Log.Error("辅助功能执行失败", ex);
                 if (Valid()) notify("当前窗口未提供可用的辅助功能。");
             }
+            finally { if (r.Hold != null) repeats.Complete(); }
         }
     }
     public void Dispose()
@@ -65,6 +78,19 @@ internal sealed class DesktopActions : IDisposable
         queue.CompleteAdding();
         if (worker.Join(400)) queue.Dispose();
     }
+}
+
+// A slow taskbar lookup must not build a backlog or activate a window after
+// release. The initial tap is independent and always gets its own request.
+internal sealed class SwitchRepeats
+{
+    readonly int[] epochs = new int[Enum.GetValues<ActionKind>().Length];
+    int pending;
+    public int? TryBegin(ActionKind kind) => Interlocked.CompareExchange(ref pending, 1, 0) == 0
+        ? Volatile.Read(ref epochs[(int)kind]) : null;
+    public bool Current(ActionKind kind, int epoch) => Volatile.Read(ref epochs[(int)kind]) == epoch;
+    public void End(ActionKind kind) => Interlocked.Increment(ref epochs[(int)kind]);
+    public void Complete() => Volatile.Write(ref pending, 0);
 }
 
 internal static class EditorFinder

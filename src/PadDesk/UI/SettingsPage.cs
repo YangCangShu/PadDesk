@@ -67,7 +67,8 @@ internal sealed partial class MainWindow
                 if (!Confirm(this, "此操作会移除所有自定义方案、关闭本程序的开机自启并恢复默认设置。是否继续？", "恢复默认设置")) return;
                 try { session.Defaults(); Toast("已恢复默认设置"); } catch (Exception e) { Inform(this, e.Message); }
             })));
-        return Stack(profile, startup, device, looks, misc, Text("PadDesk  1.0.0    ·    Windows x64    ·    本地运行", 12, "Quiet").Margin(bottom: 12));
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3);
+        return Stack(profile, startup, device, looks, misc, Text($"PadDesk  {version}    ·    Windows x64    ·    本地运行", 12, "Quiet").Margin(bottom: 12));
     }
     void AddProfile(bool clone)
     {
@@ -123,11 +124,29 @@ internal sealed partial class MainWindow
     FrameworkElement FeaturePage()
     {
         var pageRoot = new StackPanel();
+        var sayIt = Switch(Prefs.SayItCompatibility, on =>
+        {
+            Prefs.SayItCompatibility = on;
+            session.Apply();
+        }, "SayIt 兼容");
+        var f13 = Output.Key(SayItKeys.F13);
+        var sources = Current.Bindings.Where(b => Current.Active(b) && b.Target.SameAs(f13))
+            .Select(b => b.Source).ToArray();
+        var bind = Btn(sources.Length == 0 ? "绑定 F13" : "修改绑定", () => Edit(sources.FirstOrDefault(), f13), "Link");
+        bind.MinWidth = 118;
+        var state = Text("", 12, "Sub");
+        updates.Add(s => state.Text = !Prefs.SayItCompatibility ? "未开启" : !Prefs.Enabled || s.Paused
+            ? "已暂停" : session.SayItActive ? "右 Alt → F13 已就绪" : "等待 SayIt");
+        var bridge = Stack(Split(Section("\uE720", "SayIt 兼容"), Row(state.Margin(right: 12), sayIt)),
+            Text("在 SayIt 中将说话快捷键设为 F13。开启后，SayIt 运行时单独按实体右 Alt 也会发送 F13，支持长按。", 13, "Sub", wrap: true).Margin(top: 9),
+            Text("此开关适用于所有方案。关闭仅停止键盘转发，手柄的 F13 绑定独立生效。", 13, "Sub", wrap: true).Margin(top: 5),
+            Split(Text("手柄 → F13　" + (sources.Length == 0 ? "未绑定" : string.Join("、", sources.Select(Pad.Name))), 13, wrap: true), bind).Margin(top: 10));
+        pageRoot.Children.Add(Box(bridge).Margin(bottom: 15));
         foreach (var (feature, glyph, title, hint) in new (Feature, string, string, string)[]
         {
-            (Feature.BrowserTabs,"\uE8A7","浏览器标签页","浏览器在前台时，按住 LB 再按十字键。左右切换，上关闭，下恢复。每次按下只执行一次。"),
+            (Feature.BrowserTabs,"\uE8A7","浏览器标签页","浏览器在前台时，按住 LB 再按十字键。左右切换，长按可连切。上关闭、下恢复，每次只执行一次。"),
             (Feature.Picker,"\uE7C4","系统窗口选择","按住 LB 并推左摇杆打开 Alt + Tab，松开确认，B 取消。轻按 LB 快速切换窗口。"),
-            (Feature.Taskbar,"\uE737","任务栏应用切换","左右按任务栏顺序切换运行中的应用，上下在同一应用的窗口间切换。无法识别时会提示。"),
+            (Feature.Taskbar,"\uE737","任务栏应用切换","按住 RB 再按十字键。左右按任务栏顺序切换应用，上下切换同一应用的窗口。四个方向均可长按。"),
             (Feature.Focus,"\uE70F","聚焦输入框","通过 Windows 辅助功能定位可编辑区域，排除密码框和搜索框。找不到明确目标时不会点击。"),
             (Feature.Scrolling,"\uE74B","动态滚轮","推得越远，滚动越快。松开组合键后摇杆回中，再恢复指针移动。")
         })
@@ -138,6 +157,21 @@ internal sealed partial class MainWindow
                 session.Apply();
             }, title);
             var panel = Stack(Split(Section(glyph, title), enable), Text(hint, 13, "Sub", wrap: true).Margin(top: 9));
+            if (feature is Feature.BrowserTabs or Feature.Taskbar)
+            {
+                bool tabs = feature == Feature.BrowserTabs;
+                var speed = tabs ? Current.TabRepeat : Current.TaskbarRepeat;
+                string[] options = tabs
+                    ? ["关闭", "慢速 · 260 毫秒", "标准 · 160 毫秒", "快速 · 100 毫秒"]
+                    : ["关闭", "慢速 · 450 毫秒", "标准 · 300 毫秒", "快速 · 200 毫秒"];
+                var choice = Choice(options, (int)speed, i =>
+                {
+                    if (tabs) Current.TabRepeat = (SwitchSpeed)i;
+                    else Current.TaskbarRepeat = (SwitchSpeed)i;
+                    session.Apply(rebuild: false);
+                }, 168);
+                panel.Children.Add(Option("长按连切", "按下先切换一次，按住 450 毫秒后按所选间隔切换。", choice).Margin(top: 14));
+            }
             foreach (var entry in ActionLibrary.All.Where(e => e.Output.FeatureGroup == feature))
             {
                 var maps = Current.Bindings.Where(b => b.Target.Kind == entry.Output.Kind);

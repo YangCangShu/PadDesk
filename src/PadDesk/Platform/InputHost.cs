@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 
 namespace PadDesk;
 
@@ -31,7 +32,7 @@ internal sealed class InputHost : IDisposable
 {
     enum Preview { None, Overview, Raw }
     internal delegate bool TryRead(int slot, out PadFrame frame);
-    sealed record Config(Profile Profile, bool Enabled, bool Reconnect);
+    sealed record Config(Profile Profile, bool Enabled, bool Reconnect, bool SayIt);
     volatile Config desired;
     readonly TryRead read;
     readonly Func<int, Battery> power;
@@ -41,6 +42,7 @@ internal sealed class InputHost : IDisposable
     readonly Action? statusChanged;
     readonly object sync = new();
     readonly AutoResetEvent wake = new(false);
+    readonly ConcurrentQueue<bool> rightAlt = new();
     readonly Thread thread;
     volatile bool quit;
     volatile Preview preview;
@@ -63,7 +65,16 @@ internal sealed class InputHost : IDisposable
         thread = new Thread(Run) { IsBackground = true, Name = "PadDesk · Input" };
         thread.Start();
     }
-    static Config ReadConfig(Settings s) => new(SettingsStore.Clone(s.Current), s.General.Enabled, s.General.AutoReconnect);
+    static Config ReadConfig(Settings s) => new(SettingsStore.Clone(s.Current), s.General.Enabled,
+        s.General.AutoReconnect, s.General.SayItCompatibility);
+    internal bool PostRightAlt(bool down)
+    {
+        if (quit || (down && (!desired.Enabled || !desired.SayIt ||
+            Volatile.Read(ref paused) != 0 || Volatile.Read(ref suspended) != 0))) return false;
+        rightAlt.Enqueue(down);
+        wake.Set();
+        return true;
+    }
     public void Configure(Settings s)
     {
         desired = ReadConfig(s);
@@ -129,6 +140,7 @@ internal sealed class InputHost : IDisposable
     void Run()
     {
         Mapper? mapper = null;
+        var keys = new SayItKeys(output);
         try
         {
             using var timer = new SampleTimer(wake);
@@ -151,12 +163,15 @@ internal sealed class InputHost : IDisposable
                 {
                     mapper?.Reset();
                     resetDesktop();
-                    if (config != current) mapper = new Mapper(config.Profile, output, WindowsOutput.ReadRepeat());
+                    if (config != current) mapper = new Mapper(config.Profile, keys, WindowsOutput.ReadRepeat());
                     current = config;
                     wasPaused = pause;
                     rawKeys = 0;
                     activeUntil = start + .4;
                 }
+                if (pause || !config.SayIt) keys.Keyboard(false);
+                while (rightAlt.TryDequeue(out bool down))
+                    if (!pause && config.SayIt) keys.Keyboard(down);
                 if (sleeping)
                 {
                     Publish(snapshot with { Paused = true, Picking = false, Waiting = false, Buttons = 0, Frame = default }, config.Profile, start);
@@ -223,6 +238,7 @@ internal sealed class InputHost : IDisposable
         finally
         {
             mapper?.Reset();
+            keys.Keyboard(false);
             if (output is WindowsOutput w) w.RetryReleases();
             resetDesktop();
             lock (sync) snapshot = InputSnapshot.Empty;

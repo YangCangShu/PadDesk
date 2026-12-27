@@ -55,6 +55,8 @@ internal sealed partial class MainWindow
                 var keybox = new ContentControl { Content = status, Width = 153, VerticalAlignment = VerticalAlignment.Center };
                 var value = Row(Text(label, 13.5, m == null ? "Quiet" : "Ink"));
                 if (m != null && !Current.Active(m)) value.Children.Add(Pill(m.Enabled ? "功能已关闭" : "已禁用", "Quiet", "Hover").Margin(left: 10));
+                else if (m != null && Current.SwitchIntervalMs(m.Target.Kind) is > 0)
+                    value.Children.Add(Pill("长按连切", "Quiet", "Hover").Margin(left: 10));
                 else if (m?.Target.Repeat == true) value.Children.Add(Pill("长按重复", "Quiet", "Hover").Margin(left: 10));
                 var data = Leading(Row(keybox, Ui.Icon("\uE72A", 14, "Quiet").Margin(right: 28)), value);
                 var edit = Btn("修改 " + Pad.Name(key), () => EditControl(key), "Flat");

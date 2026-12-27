@@ -77,7 +77,7 @@ internal sealed class SampleTimer : WaitHandle
     }
 }
 
-internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> warning) : IOutput
+internal sealed class WindowsOutput(Action<ActionKind, DesktopPhase> desktop, Action<string> warning) : IOutput
 {
     // INPUT is 40 bytes on win-x64. The explicit union keeps both native payloads correctly aligned.
     [StructLayout(LayoutKind.Sequential)]
@@ -88,7 +88,7 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
         public nuint Extra;
     }
     [StructLayout(LayoutKind.Sequential)]
-    struct KeyEvent
+    internal struct KeyEvent
     {
         public ushort Vk, Scan;
         public uint Flags, Time;
@@ -123,9 +123,9 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
     long lastFail = -10000, refreshAt;
     int left, top, width, height;
 
-    bool Emit(in Input input)
+    bool Emit(in Input input, uint count = 1)
     {
-        if (SendInput(1, in input, 40) == 1) return true;
+        if (SendInput(count, in input, 40) == count) return true;
         long t = Environment.TickCount64;
         if (t - lastFail > 4000)
         {
@@ -161,22 +161,38 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
                 else Key(i, false);
             }
     }
+    internal static (ushort Scan, uint Flags) KeyStroke(int vk, bool down)
+    {
+        // Both Alt keys use scan 38. Only right Alt carries E0, including on key-up.
+        uint scan = vk switch { 0xA4 => 0x38, 0xA5 => 0xE038, _ => MapVirtualKey((uint)vk, 4) };
+        bool extended = (scan >> 8) == 0xe0 || vk is >= 33 and <= 46 and not (41 or 42 or 43) or 0x5B or 0x5C or 0x6F;
+        return ((ushort)(scan & 255), (extended ? 1u : 0) | (down ? 0 : 2u));
+    }
+    static KeyEvent KeyboardPacket(int vk, bool down, nuint extra = 0)
+    {
+        var (scan, flags) = KeyStroke(vk, down);
+        return new KeyEvent { Vk = (ushort)vk, Scan = scan, Flags = flags, Extra = extra };
+    }
     public void Key(int vk, bool down)
     {
+        if (vk == 0x12) vk = 0xA4; // Generic Alt shares ownership and retries with left Alt.
         if (!Accept(vk, vk, down)) return;
-        uint scan = MapVirtualKey((uint)vk, 4);
-        bool extended = (scan >> 8) == 0xe0 || vk is >= 33 and <= 46 and not (41 or 42 or 43) or 0x5B or 0x5C or 0x6F;
-        var input = new Input
-        {
-            Type = 1,
-            K = new KeyEvent
-            {
-                Vk = (ushort)vk,
-                Scan = (ushort)(scan & 255),
-                Flags = (extended ? 1u : 0) | (down ? 0 : 2u)
-            }
-        };
-        Record(vk, down, Emit(input));
+        Record(vk, down, Emit(new Input { Type = 1, K = KeyboardPacket(vk, down) }));
+    }
+    internal static (KeyEvent Release, KeyEvent Press) SayItPackets() =>
+        (KeyboardPacket(0xA5, false, SayItBridge.AltUpTag), KeyboardPacket(SayItKeys.F13, true));
+    internal void SayItDown()
+    {
+        const int vk = SayItKeys.F13;
+        if (!Accept(vk, vk, true)) return;
+        // A swallowed Alt-down still sets LLKHF_ALTDOWN for the next event,
+        // even though GetAsyncKeyState reports Alt up. Clear that context and
+        // send F13 in one batch. The bridge consumes only our tagged release.
+        Span<Input> batch = stackalloc Input[2];
+        var (release, press) = SayItPackets();
+        batch[0] = new Input { Type = 1, K = release };
+        batch[1] = new Input { Type = 1, K = press };
+        Record(vk, true, Emit(in batch[0], 2));
     }
     public void Mouse(MouseKey button, bool down)
     {
@@ -230,14 +246,18 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
         _ => []
     };
 
-    public void Desktop(ActionKind kind)
+    nint tabWindow;
+    public void Desktop(ActionKind kind, DesktopPhase phase = DesktopPhase.Press)
     {
         var keys = TabKeys(kind);
-        if (keys.Length == 0) { desktop(kind); return; }
+        if (keys.Length == 0) { desktop(kind, phase); return; }
+        if (phase == DesktopPhase.Release) { tabWindow = 0; return; }
         var window = Windows.Foreground;
+        if (phase == DesktopPhase.Press) tabWindow = 0;
+        else if (window != tabWindow) { tabWindow = 0; return; }
         if (!Windows.IsBrowser(window)) return;
         // Never mix with a held modifier (Ctrl+Shift+W closes a whole window).
-        foreach (int vk in new[] { 16, 17, 18, 91, 92, keys[^1] })
+        foreach (int vk in new[] { 16, 17, 18, 0xA4, 0xA5, 91, 92, keys[^1] })
             if (own[vk] || GetAsyncKeyState(vk) < 0) return;
         Span<Input> batch = stackalloc Input[6];
         for (int i = 0; i < keys.Length; i++)
@@ -252,7 +272,7 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
         if (Windows.Foreground != window) return;
         int count = keys.Length * 2;
         int sent = (int)SendInput((uint)count, in batch[0], PacketSize);
-        if (sent == count) return;
+        if (sent == count) { tabWindow = window; return; }
         for (int i = Math.Min(sent, count - sent) - 1; i >= 0; i--)
         {
             own[keys[i]] = true;
