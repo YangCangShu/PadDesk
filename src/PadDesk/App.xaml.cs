@@ -62,7 +62,6 @@ internal sealed class DeskSession : IDisposable
     readonly SettingsStore store;
     readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(380) };
-    readonly DispatcherTimer monitor = new() { Interval = TimeSpan.FromMilliseconds(500) };
     readonly Dictionary<string, long> lastMessage = [];
     DesktopActions? desktop;
     InputHost? input;
@@ -70,6 +69,7 @@ internal sealed class DeskSession : IDisposable
     WinForms.NotifyIcon? tray;
     Drawing.Icon? icon;
     bool disposed, hasStatus, exiting, lowSent, dirty;
+    int updateQueued;
     InputSnapshot previous = InputSnapshot.Empty;
     public InputSnapshot Status => input?.Status ?? InputSnapshot.Empty;
     public Settings Settings { get; private set; }
@@ -79,32 +79,32 @@ internal sealed class DeskSession : IDisposable
     {
         this.store = store; Settings = settings; Log.Verbose = settings.General.VerboseLog;
         saveTimer.Tick += (_, _) => Save();
-        monitor.Tick += (_, _) => Monitor();
     }
     public void Start(bool auto, string? warning)
     {
         var prefs = Settings.General;
         Palette.Apply(prefs.Theme);
         desktop = new DesktopActions(Notify);
-        input = new InputHost(Settings, new WindowsOutput(desktop.Post, Notify), Notify, desktop.Cancel);
+        input = new InputHost(Settings, new WindowsOutput(desktop.Post, Notify), Notify, desktop.Cancel,
+            statusChanged: QueueUpdate);
         SystemEvents.UserPreferenceChanged += DesktopThemeChanged;
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
         ApplyTray();
         if (!prefs.Tray || (auto ? !prefs.QuietStartup : prefs.ShowManualStart)) Show();
-        monitor.Start();
+        Monitor();
         Log.Info("启动");
         if (warning != null) Notify(warning);
     }
     IDisposable? lockPause, powerPause;
     void SessionChanged(object sender, SessionSwitchEventArgs e) => dispatcher.BeginInvoke(() =>
     {
-        if (e.Reason == SessionSwitchReason.SessionLock) lockPause ??= input?.Pause();
+        if (e.Reason == SessionSwitchReason.SessionLock) lockPause ??= input?.Suspend();
         if (e.Reason == SessionSwitchReason.SessionUnlock) { lockPause?.Dispose(); lockPause = null; }
     });
     void PowerChanged(object sender, PowerModeChangedEventArgs e) => dispatcher.BeginInvoke(() =>
     {
-        if (e.Mode == PowerModes.Suspend) powerPause ??= input?.Pause();
+        if (e.Mode == PowerModes.Suspend) powerPause ??= input?.Suspend();
         if (e.Mode == PowerModes.Resume) { powerPause?.Dispose(); powerPause = null; Probe(); }
     });
     void DesktopThemeChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -139,6 +139,7 @@ internal sealed class DeskSession : IDisposable
         Log.Info(on ? "启用映射" : "关闭映射");
     }
     public void Probe() => input?.Probe();
+    public void SetLivePreview(bool visible, bool raw) => input?.SetLivePreview(visible, raw);
     public IDisposable? Pause() => input?.Pause();
     public void SwitchProfile(int index)
     {
@@ -214,9 +215,18 @@ internal sealed class DeskSession : IDisposable
         tray.Text = !Settings.General.TrayDetails ? "PadDesk" :
             $"PadDesk · {(Settings.General.Enabled ? "映射开启" : "映射关闭")}\n{(s.Connected ? $"Xbox 手柄 · 电量 {XInput.Describe(s.Battery)}" : "手柄未连接")}";
     }
+    // The input thread never waits on WPF or fills its queue with stale frames.
+    void QueueUpdate()
+    {
+        if (Interlocked.Exchange(ref updateQueued, 1) == 0)
+            dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Monitor));
+    }
     void Monitor()
     {
+        Interlocked.Exchange(ref updateQueued, 0);
+        if (disposed || exiting) return;
         var s = Status;
+        if (window is { IsVisible: true, WindowState: not WindowState.Minimized }) window.Refresh();
         if (!hasStatus || s.Battery != previous.Battery || s.Slot != previous.Slot)
         {
             UpdateTip(s);
@@ -264,7 +274,6 @@ internal sealed class DeskSession : IDisposable
         SystemEvents.UserPreferenceChanged -= DesktopThemeChanged;
         SystemEvents.SessionSwitch -= SessionChanged;
         SystemEvents.PowerModeChanged -= PowerChanged;
-        monitor.Stop();
         StopInput();
         Save();
         RemoveTray();

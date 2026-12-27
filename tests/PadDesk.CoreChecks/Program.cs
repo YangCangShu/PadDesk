@@ -19,6 +19,25 @@ internal static class Program
                 o.Expect("Left+"); m.Step(new(0, .10f), .6); o.Expect("Left-");
                 m.Step(new(0, 0, 1), .7); m.Step(default, .75); o.Expect("Right+", "Right-");
             });
+            Run("Idle ticks keep time and never suppress the first press or final release", (m, o) =>
+            {
+                var drift = new PadFrame(0, Left: new(.08f, .04f), Right: new(-.03f, .06f));
+                for (int i = 1; i <= 500; i++) m.Step(drift, i * .012);
+                Assert(m.IsIdle && o.X == 0 && o.Y == 0);
+                var drag = new PadFrame(0, 1, Right: Vector2.UnitX);
+                m.Step(drag, 6.012);
+                Assert(!m.IsIdle && o.X is 47 or 48);
+                int first = o.X;
+                for (int i = 1; i <= 100; i++) m.Step(drag, 6.012 + i * .004);
+                Assert(o.X - first is >= 1599 and <= 1601);
+                m.Step(default, 6.416); m.Step(default, 6.420);
+                o.Expect("Left+", "Left-");
+                Assert(m.IsIdle);
+                m.Step(new(X), 7); m.Step(new(X), 7.51); m.Step(default, 7.52);
+                o.Expect("8+", "8+", "8-");
+                m.Reset();
+                Assert(!m.IsIdle && m.WaitingForNeutral);
+            });
             var sensitive = new Profile
             {
                 Left = new() { DeadZone = .01f, Speed = 1500 },

@@ -119,6 +119,7 @@ internal sealed class WindowsOutput(Action<ActionKind> desktop, Action<string> w
     readonly bool[] borrowed = new bool[264];
     readonly bool[] pending = new bool[264];
     int pendingCount;
+    internal bool HasPendingReleases => pendingCount != 0;
     long lastFail = -10000, refreshAt;
     int left, top, width, height;
 

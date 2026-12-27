@@ -35,6 +35,106 @@ internal static class Program
         Check(matches[0].Windows.Count == 1 && matches[1].Windows.Count == 2, "taskbar grouping");
         TestWorker();
         TestReconfigure();
+        TestIdleSampling();
+        TestOverview();
+        TestPreviewNotifications();
+    }
+    static void TestOverview()
+    {
+        var profile = new Profile();
+        var original = new InputSnapshot(0, new(0, .04f, .08f, new(.1f, .05f), new(.07f, -.03f)),
+            0, Battery.Full, false, false, false);
+        var shown = original.ForOverview(profile);
+        Check(shown.Frame == default && original.Frame.Left.X == .1f, "dashboard filters noise without changing raw capture");
+        profile.Left.DeadZone = .01f;
+        var offset = original with { LeftFloor = .15f };
+        Check(offset.ForOverview(profile).Frame.Left == Vector2.Zero, "dashboard respects temporary rest compensation");
+        var held = original with { Buttons = PadKey.A | PadKey.LT, Frame = new(PadKey.A, .6f, Right: Vector2.UnitX) };
+        Check(held.ForOverview(profile) == held, "active movement, triggers and buttons stay visible");
+    }
+
+    static void TestIdleSampling()
+    {
+        var settings = new Settings();
+        settings.General.Enabled = false;
+        settings.General.AutoReconnect = false;
+        int reads = 0, connected = 1, notices = 0, held = 1;
+        var sink = new Fake();
+        bool Read(int slot, out PadFrame frame)
+        {
+            Interlocked.Increment(ref reads);
+            frame = Volatile.Read(ref held) == 0 ? default : new PadFrame(0, 1, Right: Vector2.UnitX);
+            return Volatile.Read(ref connected) == 1 && slot == 0;
+        }
+        using var host = new InputHost(settings, sink, Console.WriteLine, read: Read, power: _ => Battery.Full,
+            statusChanged: () => Interlocked.Increment(ref notices));
+        Check(SpinWait.SpinUntil(() => host.Status.Connected && Volatile.Read(ref notices) == 1, 1500), "initial status change");
+        int baseline = Volatile.Read(ref reads);
+        Thread.Sleep(170);
+        Check(Volatile.Read(ref reads) - baseline <= 1 && !sink.LeftDown && sink.Moves == 0, "disabled mapping avoids high-rate reads with displaced stick");
+        host.SetLivePreview(true);
+        Check(SpinWait.SpinUntil(() => Volatile.Read(ref reads) >= baseline + 4, 1000), "visible preview wakes input immediately");
+        host.SetLivePreview(false);
+        using (host.Pause())
+        {
+            baseline = Volatile.Read(ref reads);
+            Check(SpinWait.SpinUntil(() => Volatile.Read(ref reads) >= baseline + 5, 800) &&
+                !sink.LeftDown && sink.Moves == 0, "recording stays responsive even if mapping is off");
+        }
+        Volatile.Write(ref held, 0);
+        settings.General.Enabled = true;
+        host.Configure(settings);
+        Check(SpinWait.SpinUntil(() => !host.Status.Paused && !host.Status.Waiting, 1000), "re-enable wakes without one-second wait");
+        Volatile.Write(ref held, 1);
+        Check(SpinWait.SpinUntil(() => sink.LeftDown, 1000), "responds to first active frame");
+        using (var locked = host.Suspend())
+        {
+            Check(SpinWait.SpinUntil(() => host.Status.Paused && !sink.LeftDown, 1000), "suspend releases held input");
+            baseline = Volatile.Read(ref reads);
+            int atLock = Volatile.Read(ref notices);
+            using (host.Suspend()) { host.Probe(); Thread.Sleep(60); }
+            Thread.Sleep(100);
+            Check(Volatile.Read(ref reads) == baseline && notices <= atLock + 1, "nested suspend makes no controller calls or spurious notices");
+        }
+        Check(SpinWait.SpinUntil(() => host.Status.Waiting, 1000) && !sink.LeftDown, "wake re-arms before resuming output");
+        int beforeDisconnect = Volatile.Read(ref notices);
+        Volatile.Write(ref connected, 0);
+        Check(SpinWait.SpinUntil(() => !host.Status.Connected && Volatile.Read(ref notices) > beforeDisconnect, 1000), "unplug signalled");
+        Volatile.Write(ref held, 0);
+        Volatile.Write(ref connected, 1);
+        baseline = Volatile.Read(ref reads);
+        Thread.Sleep(1100);
+        Check(Volatile.Read(ref reads) == baseline && !host.Status.Connected, "disabled reconnect waits for explicit action");
+        int beforeProbe = Volatile.Read(ref notices);
+        host.Probe();
+        Check(SpinWait.SpinUntil(() => host.Status.Connected && Volatile.Read(ref notices) == beforeProbe + 1, 1000), "manual probe wakes dormant worker");
+    }
+    static void TestPreviewNotifications()
+    {
+        int frames = 0, notices = 0, active = 0;
+        bool Read(int slot, out PadFrame state)
+        {
+            float noise = (Interlocked.Increment(ref frames) % 10) * .01f;
+            state = new(0, Right: Volatile.Read(ref active) != 0 ? Vector2.UnitX : new(noise, 0));
+            return true;
+        }
+        using var host = new InputHost(new Settings(), new Fake(), Console.WriteLine, read: Read,
+            power: _ => Battery.Full, statusChanged: () => Interlocked.Increment(ref notices));
+        host.SetLivePreview(true);
+        Check(SpinWait.SpinUntil(() => Volatile.Read(ref notices) > 0, 1500), "initial preview ready");
+        Thread.Sleep(180);
+        Check(Volatile.Read(ref frames) > 4 && Volatile.Read(ref notices) == 1, "idle noise does not redraw the controller");
+        Volatile.Write(ref active, 1);
+        Check(SpinWait.SpinUntil(() => Volatile.Read(ref notices) >= 2, 1000), "movement redraws the controller");
+        Volatile.Write(ref active, 0);
+        Check(SpinWait.SpinUntil(() => Volatile.Read(ref notices) >= 3, 1000), "coalesced preview delivers the final neutral frame");
+        host.SetLivePreview(true, raw: true);
+        Check(SpinWait.SpinUntil(() => Volatile.Read(ref notices) >= 6, 1000), "calibration still receives raw samples");
+        host.SetLivePreview(false);
+        Thread.Sleep(80);
+        int hidden = Volatile.Read(ref notices);
+        Thread.Sleep(130);
+        Check(hidden == Volatile.Read(ref notices), "hidden windows receive no motion notifications");
     }
     static void TestReconfigure()
     {

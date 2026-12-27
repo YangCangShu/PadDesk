@@ -80,6 +80,7 @@ public sealed class Mapper
     Rule? picker;
     PadKey lastL, lastR;
     public bool WaitingForNeutral { get; private set; } = true;
+    public bool IsIdle { get; private set; }
     public bool Selecting => picker != null && !pickerCancelled;
     public PadKey Buttons { get; private set; }
 
@@ -220,6 +221,7 @@ public sealed class Mapper
         lastTime = double.NaN;
         picker = null;
         pickerCancelled = false;
+        IsIdle = false;
         WaitingForNeutral = true;
     }
 
@@ -240,8 +242,14 @@ public sealed class Mapper
         if (WaitingForNeutral) { WaitingForNeutral = false; return; }
 
         var down = Buttons;
-        consumed &= down;
         var activeSticks = frame.ActiveSticks(profile, LeftFloor, RightFloor) & ~axisBlocked;
+        // Always process the first neutral frame: it releases held keys, finishes
+        // chords and clears motion. Later neutral samples only advance the clock
+        // and the rest guards above. A stationary *held* input still needs ticks.
+        bool idle = down == 0 && activeSticks == 0;
+        if (idle && IsIdle) return;
+        IsIdle = idle;
+        consumed &= down;
         if (picker != null && (down & PadKey.B) != 0 && (previous & PadKey.B) == 0 && (picker.Mask & PadKey.B) == 0)
         {
             CancelPicker();

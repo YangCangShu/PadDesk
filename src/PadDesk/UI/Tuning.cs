@@ -68,7 +68,7 @@ internal sealed partial class MainWindow
             compensation.Text = $"检测到中心偏移，本次有效死区约 {floor:P1}。可校准中心。";
             button.IsEnabled = s.Connected;
         });
-        void Update() { graph.InvalidateVisual(); last = null; session.Apply(true, false); }
+        void Update() { graph.InvalidateVisual(); session.Apply(true, false); Refresh(true); }
         var exp = Number("曲线指数", "", stick.Exponent, .5, 4, .1, 1, x => { stick.Exponent = (float)x; Update(); });
         exp.IsEnabled = stick.Dynamic; exp.Opacity = stick.Dynamic ? 1 : .5;
         var dynamic = Switch(stick.Dynamic, on =>

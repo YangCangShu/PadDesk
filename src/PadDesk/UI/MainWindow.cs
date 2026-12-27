@@ -12,7 +12,6 @@ internal sealed partial class MainWindow : Window
     Settings Settings => session.Settings;
     Preferences Prefs => Settings.General;
     Profile Current => Settings.Current;
-    readonly DispatcherTimer liveTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(33) };
     readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     readonly ScrollViewer body = Scroll(new Grid());
     readonly Grid root = new();
@@ -85,11 +84,10 @@ internal sealed partial class MainWindow : Window
         }
         Activated += (_, _) => UpdateOutline();
         Deactivated += (_, _) => UpdateOutline();
-        StateChanged += (_, _) => { UpdateOutline(); SetRefreshRate(); };
+        StateChanged += (_, _) => { UpdateOutline(); UpdatePreview(); };
         UpdateOutline();
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; };
-        liveTimer.Tick += (_, _) => Refresh();
-        IsVisibleChanged += (_, _) => SetRefreshRate();
+        IsVisibleChanged += (_, _) => UpdatePreview();
         Closing += (_, e) =>
         {
             if (session.Exiting) return;
@@ -98,7 +96,7 @@ internal sealed partial class MainWindow : Window
             if (Prefs.Tray && Prefs.CloseToTray) Hide();
             else Dispatcher.BeginInvoke(session.Exit);
         };
-        Closed += (_, _) => { liveTimer.Stop(); toastTimer.Stop(); session.Changed -= Rebuild; };
+        Closed += (_, _) => { toastTimer.Stop(); session.Changed -= Rebuild; };
         session.Changed += Rebuild;
         Rebuild();
     }
@@ -115,15 +113,12 @@ internal sealed partial class MainWindow : Window
         b.Content = Ui.Icon(icon, 12); b.Padding = new Thickness(0);
         return b;
     }
-    void SetRefreshRate()
+    void UpdatePreview()
     {
-        if (IsVisible && WindowState != WindowState.Minimized)
-        {
-            liveTimer.Interval = TimeSpan.FromMilliseconds(page < 3 ? 33 : 420);
-            liveTimer.Start();
-            Refresh(true);
-        }
-        else liveTimer.Stop();
+        bool visible = IsVisible && WindowState != WindowState.Minimized;
+        bool preview = page == 0 || (page == 1 && !libraryMode) || page == 2;
+        session.SetLivePreview(visible && preview, page == 2);
+        if (visible) Refresh(true);
     }
     public void RememberWindow()
     {
@@ -166,7 +161,7 @@ internal sealed partial class MainWindow : Window
             _ => Home()
         };
         body.Content = content.Margin(30, 0, 30, 28);
-        last = null; Refresh(true); SetRefreshRate();
+        UpdatePreview();
     }
     FrameworkElement Rail()
     {
@@ -198,9 +193,10 @@ internal sealed partial class MainWindow : Window
         return p;
     }
 
-    void Refresh(bool force = false)
+    internal void Refresh(bool force = false)
     {
         var s = session.Status;
+        if (page is 0 or 1) s = s.ForOverview(Current);
         if (!force && last == s) return;
         if (last?.Connected != s.Connected || last?.Battery != s.Battery || last?.Waiting != s.Waiting ||
             last?.Paused != s.Paused || last?.Slot != s.Slot || force)

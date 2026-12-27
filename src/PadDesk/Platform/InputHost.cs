@@ -7,11 +7,29 @@ internal readonly record struct InputSnapshot(int Slot, PadFrame Frame, PadKey B
 {
     public bool Connected => Slot >= 0;
     public PadKey Active(Profile profile) => Connected ? Buttons | (Frame.ActiveSticks(profile, LeftFloor, RightFloor) & ~Blocked) : PadKey.None;
+    // The dashboard can ignore sensor jitter. Recording and calibration read the original frame.
+    public InputSnapshot ForOverview(Profile profile)
+    {
+        if (!Connected) return this;
+        var left = profile.Left;
+        var right = profile.Right;
+        return this with
+        {
+            Frame = Frame with
+            {
+                Left = left.Outside(Frame.Left, LeftFloor) ? Frame.Left : new(left.CenterX, left.CenterY),
+                Right = right.Outside(Frame.Right, RightFloor) ? Frame.Right : new(right.CenterX, right.CenterY),
+                LT = Frame.LT <= profile.TriggerUp ? 0 : Frame.LT,
+                RT = Frame.RT <= profile.TriggerUp ? 0 : Frame.RT
+            }
+        };
+    }
     public static InputSnapshot Empty => new(-1, default, default, Battery.Offline, false, false, false);
 }
 
 internal sealed class InputHost : IDisposable
 {
+    enum Preview { None, Overview, Raw }
     internal delegate bool TryRead(int slot, out PadFrame frame);
     sealed record Config(Profile Profile, bool Enabled, bool Reconnect);
     volatile Config desired;
@@ -20,22 +38,27 @@ internal sealed class InputHost : IDisposable
     readonly IOutput output;
     readonly Action<string> error;
     readonly Action resetDesktop;
+    readonly Action? statusChanged;
     readonly object sync = new();
     readonly AutoResetEvent wake = new(false);
     readonly Thread thread;
     volatile bool quit;
-    int paused, probe = 1;
+    volatile Preview preview;
+    bool previewDirty;
+    double nextPreview;
+    int paused, suspended, probe = 1;
     InputSnapshot snapshot = InputSnapshot.Empty;
 
     public InputSnapshot Status { get { lock (sync) return snapshot; } }
     public InputHost(Settings s, IOutput output, Action<string> error, Action? resetDesktop = null,
-        TryRead? read = null, Func<int, Battery>? power = null)
+        TryRead? read = null, Func<int, Battery>? power = null, Action? statusChanged = null)
     {
         this.read = read ?? XInput.Read;
         this.power = power ?? XInput.Power;
         this.output = output;
         this.error = error;
         this.resetDesktop = resetDesktop ?? (() => { });
+        this.statusChanged = statusChanged;
         desired = ReadConfig(s);
         thread = new Thread(Run) { IsBackground = true, Name = "PadDesk · Input" };
         thread.Start();
@@ -48,13 +71,43 @@ internal sealed class InputHost : IDisposable
     }
     public void Probe() { Interlocked.Exchange(ref probe, 1); wake.Set(); }
 
-    sealed class PauseLease(InputHost owner) : IDisposable
+    public void SetLivePreview(bool visible, bool raw = false)
+    {
+        var mode = !visible ? Preview.None : raw ? Preview.Raw : Preview.Overview;
+        if (preview == mode) return;
+        preview = mode;
+        wake.Set();
+    }
+
+    // Only this worker writes snapshots. Publish status edges immediately and
+    // coalesce visual changes to 30 Hz, including the last change in a burst.
+    void Publish(InputSnapshot next, Profile profile, double now)
+    {
+        var before = snapshot;
+        var view = preview;
+        bool status = before.Slot != next.Slot || before.Battery != next.Battery ||
+            before.Paused != next.Paused || before.Waiting != next.Waiting;
+        if (next != before)
+        {
+            lock (sync) snapshot = next;
+            if (view == Preview.Raw || (view == Preview.Overview && !previewDirty &&
+                next.ForOverview(profile) != before.ForOverview(profile))) previewDirty = true;
+        }
+        if (view == Preview.None) previewDirty = false;
+        if (!status && (!previewDirty || now < nextPreview)) return;
+        nextPreview = now + .033;
+        previewDirty = false;
+        statusChanged?.Invoke();
+    }
+
+    sealed class PauseLease(InputHost owner, bool suspend) : IDisposable
     {
         int disposed;
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) == 1) return;
-            Interlocked.Decrement(ref owner.paused);
+            if (suspend) Interlocked.Decrement(ref owner.suspended);
+            else Interlocked.Decrement(ref owner.paused);
             if (!owner.quit) owner.wake.Set();
         }
     }
@@ -62,7 +115,15 @@ internal sealed class InputHost : IDisposable
     {
         Interlocked.Increment(ref paused);
         wake.Set();
-        return new PauseLease(this);
+        return new PauseLease(this, false);
+    }
+
+    // Unlike a recording pause, a locked or suspended session needs no live view.
+    public IDisposable Suspend()
+    {
+        Interlocked.Increment(ref suspended);
+        wake.Set();
+        return new PauseLease(this, true);
     }
 
     void Run()
@@ -83,7 +144,9 @@ internal sealed class InputHost : IDisposable
             {
                 double start = clock.Elapsed.TotalSeconds;
                 var config = desired;
-                bool pause = Volatile.Read(ref paused) > 0 || !config.Enabled;
+                bool capture = Volatile.Read(ref paused) > 0;
+                bool sleeping = Volatile.Read(ref suspended) > 0;
+                bool pause = sleeping || capture || !config.Enabled;
                 if (config != current || wasPaused != pause)
                 {
                     mapper?.Reset();
@@ -93,6 +156,12 @@ internal sealed class InputHost : IDisposable
                     wasPaused = pause;
                     rawKeys = 0;
                     activeUntil = start + .4;
+                }
+                if (sleeping)
+                {
+                    Publish(snapshot with { Paused = true, Picking = false, Waiting = false, Buttons = 0, Frame = default }, config.Profile, start);
+                    wake.WaitOne();
+                    continue;
                 }
                 if (output is WindowsOutput win) win.RetryReleases();
                 bool forced = Interlocked.Exchange(ref probe, 0) != 0;
@@ -121,13 +190,21 @@ internal sealed class InputHost : IDisposable
                     }
                     if (!pause) mapper!.Step(in state, start);
                     rawKeys = pause ? Mapper.ReadButtons(state, rawKeys, config.Profile) : mapper!.Buttons;
-                    if (!state.Released(config.Profile) || state.ActiveSticks(config.Profile, mapper!.LeftFloor, mapper.RightFloor) != 0)
-                        activeUntil = start + .65;
+                    if (!pause && !mapper!.IsIdle) activeUntil = start + .65;
                 }
-                lock (sync) snapshot = new(slot, state, rawKeys, battery,
+                var next = new InputSnapshot(slot, state, rawKeys, battery,
                     !pause && slot >= 0 && mapper!.WaitingForNeutral, mapper!.Selecting, pause,
                     mapper.LeftFloor, mapper.RightFloor, pause ? 0 : mapper.BlockedSticks);
-                double interval = slot < 0 ? 1000 : start < activeUntil ? 4 : 12;
+                Publish(next, config.Profile, start);
+                if (slot < 0 && !config.Reconnect && output is not WindowsOutput { HasPendingReleases: true })
+                {
+                    wake.WaitOne();
+                    continue;
+                }
+                // Keep active and first-press cadence unchanged. Disabled mapping
+                // needs only a connection check, except during recording/live preview.
+                double interval = slot < 0 ? 1000 : capture ? 8 : !config.Enabled ? (preview != Preview.None ? 32 : 1000)
+                    : start < activeUntil ? 4 : 12;
                 // Anchor deadlines to the sampling clock. A timer overshoot must not
                 // extend every subsequent 4 ms period. Never busy-spin to catch up.
                 double currentMs = clock.Elapsed.TotalMilliseconds;
@@ -149,6 +226,7 @@ internal sealed class InputHost : IDisposable
             if (output is WindowsOutput w) w.RetryReleases();
             resetDesktop();
             lock (sync) snapshot = InputSnapshot.Empty;
+            if (!quit) statusChanged?.Invoke();
         }
     }
     public void Dispose()

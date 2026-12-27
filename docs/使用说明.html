@@ -28,7 +28,7 @@ footer{display:flex;justify-content:space-between;color:var(--sub);font-size:13p
 </head>
 <body><main>
 <header id="top"><svg viewBox="0 0 256 256" aria-hidden="true"><rect rx="56" width="256" height="256" fill="#535adb"/><path d="M31 167C36 114 48 63 85 63C114 63 120 76 163 65C208 55 217 117 223 153C230 201 202 210 174 176L158 158H95L73 184Q31 217 31 167" fill="white"/><path d="M65 114H102M84 95V133" fill="none" stroke="#535adb" stroke-linecap="round" stroke-width="14"/><circle cx="158" cy="124" r="10" fill="#535adb"/><circle cx="182" cy="101" r="10" fill="#535adb"/></svg>
-<div><h1>PadDesk 使用说明</h1><small>Xbox 手柄桌面控制器　·　Windows x64　·　1.0.2</small></div></header>
+<div><h1>PadDesk 使用说明</h1><small>Xbox 手柄桌面控制器　·　Windows x64　·　1.0.3</small></div></header>
 <nav><a href="#start">快速开始</a><a href="#keys">默认键位</a><a href="#remap">自定义改键</a><a href="#stick">调节手感</a><a href="#system">常规设置</a><a href="#faq">常见问题</a></nav>
 
 <section id="start"><h2>第一次使用</h2>
@@ -95,6 +95,7 @@ footer{display:flex;justify-content:space-between;color:var(--sub);font-size:13p
 </ul></section>
 
 <section id="faq"><h2>常见问题</h2>
+<details><summary>要一直开着 PadDesk 吗？</summary><p>需要手柄控制桌面时可以收进托盘，保持启用映射。操作时每 4 毫秒采样一次，静置后每 12 毫秒采样一次。空闲帧跳过重复映射，隐藏窗口后停止动作预览。想进一步减少后台读取时，关闭映射并收进托盘，此时约每秒检查一次连接。锁屏或系统休眠时停止采样。程序不向手柄发送防休眠指令。</p></details>
 <details open><summary>为什么电量没有百分比？</summary><p>这款手柄通过 XInput 提供满、中、低、极低四档。程序按实际报告显示，连接后约每 30 秒刷新一次。未知、有线和断开状态分别显示。</p></details>
 <details><summary>为什么按 L3 没有聚焦？</summary><p>仅使用前台应用向 Windows 提供的辅助功能控件。请先打开具体的对话页。密码框、搜索框、只读内容和不明确的候选会被跳过，不会按坐标点击，也不会读取输入值。不同软件版本公开的控件可能不同。</p></details>
 <details><summary>为什么按 RB + 方向键无法切换？</summary><p>优先适配当前 Windows 11 的中英文主任务栏。仅处理能匹配到运行窗口的应用，忽略仅固定的图标。任务栏溢出、第三方任务栏、特殊窗口分组或系统对前台激活的限制可能影响结果。可改用 LB 调用系统窗口选择器。</p></details>

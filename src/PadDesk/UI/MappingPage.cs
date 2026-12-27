@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
                 list.Children.Add(Split(edit, actions));
             }
             if (list.Children.Count == 0) list.Children.Add(Text("没有匹配的绑定。", 13, "Sub").Margin(top: 14, bottom: 14));
-            last = null;
+            if (IsVisible) Refresh(true);
         }
         search.TextChanged += (_, _) => Refill(); Refill();
         content.Children.Add(Box(mapGraphic, "Panel", 14, 12).Margin(bottom: 15));
