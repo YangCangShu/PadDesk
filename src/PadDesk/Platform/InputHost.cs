@@ -3,10 +3,10 @@ using System.Diagnostics;
 namespace PadDesk;
 
 internal readonly record struct InputSnapshot(int Slot, PadFrame Frame, PadKey Buttons, Battery Battery,
-    bool Waiting, bool Picking, bool Paused)
+    bool Waiting, bool Picking, bool Paused, float LeftFloor = 0, float RightFloor = 0, PadKey Blocked = 0)
 {
     public bool Connected => Slot >= 0;
-    public PadKey Active(Profile profile) => Connected ? Buttons | Frame.ActiveSticks(profile) : PadKey.None;
+    public PadKey Active(Profile profile) => Connected ? Buttons | (Frame.ActiveSticks(profile, LeftFloor, RightFloor) & ~Blocked) : PadKey.None;
     public static InputSnapshot Empty => new(-1, default, default, Battery.Offline, false, false, false);
 }
 
@@ -121,10 +121,12 @@ internal sealed class InputHost : IDisposable
                     }
                     if (!pause) mapper!.Step(in state, start);
                     rawKeys = pause ? Mapper.ReadButtons(state, rawKeys, config.Profile) : mapper!.Buttons;
-                    if (!state.Neutral(config.Profile)) activeUntil = start + .65;
+                    if (!state.Released(config.Profile) || state.ActiveSticks(config.Profile, mapper!.LeftFloor, mapper.RightFloor) != 0)
+                        activeUntil = start + .65;
                 }
                 lock (sync) snapshot = new(slot, state, rawKeys, battery,
-                    !pause && slot >= 0 && mapper!.WaitingForNeutral, mapper!.Selecting, pause);
+                    !pause && slot >= 0 && mapper!.WaitingForNeutral, mapper!.Selecting, pause,
+                    mapper.LeftFloor, mapper.RightFloor, pause ? 0 : mapper.BlockedSticks);
                 double interval = slot < 0 ? 1000 : start < activeUntil ? 4 : 12;
                 // Anchor deadlines to the sampling clock. A timer overshoot must not
                 // extend every subsequent 4 ms period. Never busy-spin to catch up.

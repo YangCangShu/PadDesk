@@ -74,8 +74,19 @@ internal sealed partial class MainWindow : Window
         toast.Margin = new Thickness(200, 0, 0, 28); toast.Padding = new Thickness(20, 12, 20, 12);
         toast.IsHitTestVisible = false; toast.Visibility = Visibility.Collapsed;
         root.Children.Add(toast);
-        Content = root;
-        StateChanged += (_, _) => { root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : default; SetRefreshRate(); };
+        var outline = new Border { Child = root, SnapsToDevicePixels = true };
+        Content = outline;
+        void UpdateOutline()
+        {
+            bool maximized = WindowState == WindowState.Maximized;
+            outline.Margin = maximized ? new Thickness(7) : default;
+            outline.BorderThickness = maximized ? default : new Thickness(1);
+            Color(outline, Border.BorderBrushProperty, IsActive ? "Accent" : "SwitchOff");
+        }
+        Activated += (_, _) => UpdateOutline();
+        Deactivated += (_, _) => UpdateOutline();
+        StateChanged += (_, _) => { UpdateOutline(); SetRefreshRate(); };
+        UpdateOutline();
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); toast.Visibility = Visibility.Collapsed; };
         liveTimer.Tick += (_, _) => Refresh();
         IsVisibleChanged += (_, _) => SetRefreshRate();
@@ -180,7 +191,8 @@ internal sealed partial class MainWindow : Window
         deviceText = Text("检测手柄", 13, "Ink", FontWeights.SemiBold);
         deviceCaption = Text("等待连接", 12, "Sub");
         var connection = Box(Stack(Row(dot.Margin(right: 8), deviceText), deviceCaption.Margin(top: 8)), "Bg", 10, 14, false);
-        var footer = Stack(connection, Split(Text("PadDesk  1.0", 12, "Quiet"), IconBtn("\uE7E8", "退出 PadDesk", () => session.Exit())).Margin(top: 13))
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3);
+        var footer = Stack(connection, Split(Text($"PadDesk  {version}", 12, "Quiet"), IconBtn("\uE7E8", "退出 PadDesk", () => session.Exit())).Margin(top: 13))
             .Margin(16, 0, 16, 13);
         DockPanel.SetDock(footer, Dock.Bottom); p.Children.Add(footer); p.Children.Add(menu);
         return p;
@@ -215,7 +227,8 @@ internal sealed partial class MainWindow : Window
         updates.Add(s =>
         {
             pad.Update(s);
-            state.Text = s.Connected ? s.Picking ? "窗口选择" : s.Waiting ? "请松开按键并回中" : s.Paused ? "映射已停用" : "已连接" : "未连接";
+            state.Text = !s.Connected ? "未连接" : s.Paused ? "映射已停用" : s.Picking ? "窗口选择" :
+                s.Waiting ? "请松开按键和扳机" : s.Blocked != 0 ? $"请将{Pad.Name(s.Blocked)}回中" : "已连接";
             Color(pill, Border.BackgroundProperty, s.Connected && !s.Paused ? "GoodBg" : "Hover");
             Color(state, TextBlock.ForegroundProperty, s.Connected && !s.Paused ? "Good" : "Sub");
             gauge.Value = s.Battery;

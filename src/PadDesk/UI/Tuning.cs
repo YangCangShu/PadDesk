@@ -49,6 +49,7 @@ internal sealed partial class MainWindow
         var stick = left ? Current.Left : Current.Right;
         var graph = new ResponseGraph(stick);
         var value = Text("0 px/s", 13, "AccentText", FontWeights.SemiBold);
+        var compensation = Text("", 12, "Sub", wrap: true);
         var button = Btn("校准中心", () => Calibrate(left), "Link");
         var reset = IconBtn("\uE777", "恢复此摇杆的默认值", () =>
         {
@@ -59,8 +60,12 @@ internal sealed partial class MainWindow
         updates.Add(s =>
         {
             var raw = s.Connected ? left ? s.Frame.Left : s.Frame.Right : new Vector2(stick.CenterX, stick.CenterY);
-            graph.Sample(raw);
-            value.Text = $"{(int)(stick.Direction(raw).Length() * stick.Speed)} px/s";
+            float floor = left ? s.LeftFloor : s.RightFloor;
+            bool blocked = (s.Blocked & (left ? PadKey.LeftStick : PadKey.RightStick)) != 0;
+            graph.Sample(raw, floor);
+            value.Text = blocked ? "等待回中" : $"{(int)(stick.Direction(raw, floor).Length() * stick.Speed)} px/s";
+            compensation.Visibility = floor > stick.DeadZone ? Visibility.Visible : Visibility.Collapsed;
+            compensation.Text = $"检测到中心偏移，本次有效死区约 {floor:P1}。可校准中心。";
             button.IsEnabled = s.Connected;
         });
         void Update() { graph.InvalidateVisual(); last = null; session.Apply(true, false); }
@@ -75,7 +80,7 @@ internal sealed partial class MainWindow
             Split(Text("动态速度", 14, "Ink", FontWeights.Medium), dynamic),
             Number("最高速度", "px/s", stick.Speed, 100, 16000, 50, 0, x => { stick.Speed = (int)x; Update(); }),
             Number("中心死区", "%", Math.Round(stick.DeadZone * 100), 1, 65, 1, 0, x => { stick.DeadZone = (float)x / 100; Update(); }),
-            exp, Number("平滑时间", "ms", stick.SmoothingMs, 0, 120, 1, 0, x => { stick.SmoothingMs = (int)x; Update(); }),
+            compensation, exp, Number("平滑时间", "ms", stick.SmoothingMs, 0, 120, 1, 0, x => { stick.SmoothingMs = (int)x; Update(); }),
             Line(12), Two(
                 Split(Text("反转 X 轴", 12.5, "Sub"), Switch(stick.FlipX, on => { stick.FlipX = on; Update(); }, "反转 X 轴")),
                 Split(Text("反转 Y 轴", 12.5, "Sub"), Switch(stick.FlipY, on => { stick.FlipY = on; Update(); }, "反转 Y 轴")), 24),
@@ -155,8 +160,13 @@ internal sealed class ResponseGraph : FrameworkElement
 {
     readonly StickSettings config;
     Vector2 sample;
+    float floor;
     public ResponseGraph(StickSettings config) { this.config = config; Height = 133; }
-    public void Sample(Vector2 point) { if (sample == point) return; sample = point; InvalidateVisual(); }
+    public void Sample(Vector2 point, float minimum)
+    {
+        if (sample == point && floor == minimum) return;
+        sample = point; floor = minimum; InvalidateVisual();
+    }
     protected override void OnRender(DrawingContext dc)
     {
         if (ActualWidth < 120) return;
@@ -168,8 +178,9 @@ internal sealed class ResponseGraph : FrameworkElement
         dc.DrawEllipse(Ui.Brush("Panel"), pen, center, radius, radius);
         dc.DrawLine(pen, new(center.X - radius, center.Y), new(center.X + radius, center.Y));
         dc.DrawLine(pen, new(center.X, center.Y - radius), new(center.X, center.Y + radius));
+        var zone = radius * Math.Max(floor, config.DeadZone);
         dc.DrawEllipse(Ui.Brush("Tint"), new Pen(accent, 1) { DashStyle = DashStyles.Dot },
-            new(center.X + config.CenterX * radius, center.Y - config.CenterY * radius), radius * config.DeadZone, radius * config.DeadZone);
+            new(center.X + config.CenterX * radius, center.Y - config.CenterY * radius), zone, zone);
         var raw = sample.LengthSquared() > 1 ? Vector2.Normalize(sample) : sample;
         dc.DrawEllipse(accent, new Pen(Ui.Brush("Panel"), 1.5), new(center.X + raw.X * radius, center.Y - raw.Y * radius), 5, 5);
         double left = 133, right = ActualWidth - 14, top = 17, bottom = 115, w = right - left, h = bottom - top;
@@ -182,10 +193,10 @@ internal sealed class ResponseGraph : FrameworkElement
         using (var g = chart.Open())
         {
             g.BeginFigure(new(left, bottom), false, false);
-            for (int i = 1; i <= 100; i++) g.LineTo(new(left + w * i / 100, bottom - h * config.Response(i / 100f)), true, false);
+            for (int i = 1; i <= 100; i++) g.LineTo(new(left + w * i / 100, bottom - h * config.Response(i / 100f, floor)), true, false);
         }
         dc.DrawGeometry(null, bold, chart);
         var r = Math.Min(1, config.Calibrated(sample).Length());
-        dc.DrawEllipse(accent, new Pen(Ui.Brush("Panel"), 1.5), new(left + w * r, bottom - h * config.Response(r)), 5, 5);
+        dc.DrawEllipse(accent, new Pen(Ui.Brush("Panel"), 1.5), new(left + w * r, bottom - h * config.Response(r, floor)), 5, 5);
     }
 }

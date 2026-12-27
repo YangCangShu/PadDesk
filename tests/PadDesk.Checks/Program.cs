@@ -26,6 +26,28 @@ internal static class Program
         var matches = WindowGroups.Match(entries, [new(1, "App.A", "", ""), new(2, "App.B", "", ""), new(3, "App.B", "", "")]);
         Check(matches[0].Windows.Count == 1 && matches[1].Windows.Count == 2, "taskbar grouping");
         TestWorker();
+        TestReconfigure();
+    }
+    static void TestReconfigure()
+    {
+        var settings = new Settings();
+        int pushed = 0;
+        bool Read(int slot, out PadFrame frame)
+        {
+            frame = new(0, Left: new(.0818f, .0075f),
+                Right: Volatile.Read(ref pushed) > 0 ? Vector2.UnitX : new(.0601f, -.0546f));
+            return true;
+        }
+        var output = new Fake();
+        using var host = new InputHost(settings, output, Console.WriteLine, read: Read, power: _ => Battery.Full);
+        Check(SpinWait.SpinUntil(() => host.Status.Connected, 1000), "controller connected before live edit");
+        settings.Current.Left.DeadZone = settings.Current.Right.DeadZone = .01f;
+        host.Configure(settings);
+        Check(SpinWait.SpinUntil(() => host.Status.LeftFloor > .08f && host.Status.RightFloor > .08f &&
+            !host.Status.Waiting && host.Status.Blocked == 0, 1500), "live edit re-arms both drifting sticks");
+        Check(output.Moves == 0, "no uncommanded cursor movement during recovery");
+        Volatile.Write(ref pushed, 1);
+        Check(SpinWait.SpinUntil(() => output.Moves > 0, 1000), "cursor responds after live edit");
     }
     static void TestWorker()
     {
@@ -58,10 +80,11 @@ internal static class Program
     sealed class Fake : IOutput
     {
         public volatile bool LeftDown;
+        public int Moves;
         public void Key(int vk, bool down) { }
         public void Mouse(MouseKey button, bool down) { LeftDown = down; }
         public void Wheel(int steps, bool horizontal) { }
         public void Desktop(ActionKind kind) { }
-        public void Move(int x, int y) { }
+        public void Move(int x, int y) => Interlocked.Increment(ref Moves);
     }
 }

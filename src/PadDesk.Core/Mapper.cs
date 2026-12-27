@@ -16,6 +16,38 @@ public readonly record struct RepeatTiming(double Delay = .5, double Interval = 
 /// <summary>Single-threaded, time-based evaluator. No OS calls or per-frame allocations.</summary>
 public sealed class Mapper
 {
+    // Only learn at a re-arm boundary. A light push during normal operation must
+    // never be mistaken for a new centre. The user's calibration stays untouched.
+    struct RestGuard
+    {
+        Vector2 anchor;
+        double since;
+        int samples;
+        public float Floor { get; private set; }
+
+        public bool Ready(Vector2 raw, StickSettings settings, double now)
+        {
+            var v = settings.Calibrated(raw);
+            float radius = v.Length();
+            if (radius <= Math.Max(settings.DeadZone, Floor)) { samples = 0; return true; }
+            if (radius > .18f) { samples = 0; return false; }
+            if (samples == 0 || Vector2.DistanceSquared(anchor, v) > .012f * .012f)
+            {
+                anchor = v;
+                since = now;
+                samples = 1;
+                return false;
+            }
+            if (++samples < 6 || now - since < .18) return false;
+            Floor = Math.Max(anchor.Length(), radius) + .012f;
+            samples = 0;
+            return true;
+        }
+    }
+    RestGuard leftRest, rightRest;
+    public float LeftFloor => leftRest.Floor;
+    public float RightFloor => rightRest.Floor;
+    public PadKey BlockedSticks => axisBlocked;
     sealed class Rule(Mapping map)
     {
         public readonly PadKey Mask = map.Source;
@@ -36,7 +68,7 @@ public sealed class Mapper
     readonly int[] held = new int[264];
     readonly int[] releaseOrder = new int[264];
     int heldCount;
-    PadKey consumed, axisBlocked;
+    PadKey consumed, axisBlocked = Pad.Sticks;
     double lastTime = double.NaN;
     Vector2 filteredL, filteredR;
     double xRest, yRest, scrollRest;
@@ -147,7 +179,9 @@ public sealed class Mapper
             case ActionKind.Mouse: Release(256 + target.Value); break;
             case ActionKind.WindowPicker when picker == r:
                 if (!pickerCancelled) Release(0x12);
-                axisBlocked |= PadKey.LeftStick;
+                // Both axes were suspended during selection. Re-arm both before
+                // routing any residual movement to the newly focused window.
+                axisBlocked |= Pad.Sticks;
                 picker = null;
                 dir = 0;
                 break;
@@ -172,7 +206,9 @@ public sealed class Mapper
             Send(code, false);
         }
         foreach (var rule in rules) rule.Active = rule.Want = rule.Pending = false;
-        consumed = Buttons = axisBlocked = lastL = lastR = 0;
+        consumed = Buttons = lastL = lastR = 0;
+        axisBlocked = Pad.Sticks;
+        leftRest = rightRest = default;
         filteredL = filteredR = default;
         xRest = yRest = scrollRest = 0;
         lastTime = double.NaN;
@@ -188,16 +224,18 @@ public sealed class Mapper
         lastTime = now;
         var previous = Buttons;
         Buttons = ReadButtons(frame, previous, profile);
-        if (WaitingForNeutral)
-        {
-            if (frame.Neutral(profile)) WaitingForNeutral = false;
-            return;
-        }
+        // Releasing all buttons disarms stale clicks. Each stick then returns
+        // independently, so one drifting axis cannot disable the entire controller.
+        if (WaitingForNeutral && !frame.Released(profile)) return;
+        if ((axisBlocked & PadKey.LeftStick) != 0 && leftRest.Ready(frame.Left, profile.Left, now))
+            axisBlocked &= ~PadKey.LeftStick;
+        if ((axisBlocked & PadKey.RightStick) != 0 && rightRest.Ready(frame.Right, profile.Right, now))
+            axisBlocked &= ~PadKey.RightStick;
+        if (WaitingForNeutral) { WaitingForNeutral = false; return; }
 
         var down = Buttons;
         consumed &= down;
-        var activeSticks = frame.ActiveSticks(profile);
-        axisBlocked &= activeSticks;
+        var activeSticks = frame.ActiveSticks(profile, LeftFloor, RightFloor) & ~axisBlocked;
         if (picker != null && (down & PadKey.B) != 0 && (previous & PadKey.B) == 0 && (picker.Mask & PadKey.B) == 0)
         {
             CancelPicker();
@@ -252,9 +290,9 @@ public sealed class Mapper
             if (!r.Active) Start(r, now);
             else Repeat(r, now);
         }
-        if (Selecting) Navigate(frame.Left, now);
-        var motion = ResolveAxis(PadKey.LeftStick, frame.Left, profile.Left, ref filteredL, ref lastL, dt)
-            + ResolveAxis(PadKey.RightStick, frame.Right, profile.Right, ref filteredR, ref lastR, dt);
+        if (Selecting && (axisBlocked & PadKey.LeftStick) == 0) Navigate(frame.Left, now);
+        var motion = ResolveAxis(PadKey.LeftStick, frame.Left, profile.Left, LeftFloor, ref filteredL, ref lastL, dt)
+            + ResolveAxis(PadKey.RightStick, frame.Right, profile.Right, RightFloor, ref filteredR, ref lastR, dt);
         if (motion == Vector2.Zero)
         {
             xRest = yRest = 0;
@@ -271,7 +309,7 @@ public sealed class Mapper
             output.Move(dx, dy);
         }
     }
-    Vector2 ResolveAxis(PadKey axis, Vector2 raw, StickSettings settings, ref Vector2 smooth, ref PadKey last, double dt)
+    Vector2 ResolveAxis(PadKey axis, Vector2 raw, StickSettings settings, float floor, ref Vector2 smooth, ref PadKey last, double dt)
     {
         Rule? use = null;
         foreach (var r in axes)
@@ -279,7 +317,7 @@ public sealed class Mapper
         var mask = use?.Mask ?? PadKey.None;
         if (mask != last)
         {
-            if (Pad.Count(last) > 1 && settings.Outside(raw)) axisBlocked |= axis;
+            if (Pad.Count(last) > 1 && settings.Outside(raw, floor)) axisBlocked |= axis;
             smooth = default;
             if (Pad.Count(last) > 1 || Pad.Count(mask) > 1) scrollRest = 0;
             last = mask;
@@ -289,7 +327,7 @@ public sealed class Mapper
             smooth = default;
             return default;
         }
-        var input = settings.Direction(raw);
+        var input = settings.Direction(raw, floor);
         if (input == Vector2.Zero)
         {
             if (use.Target.Kind == ActionKind.Scroll) scrollRest = 0;

@@ -24,10 +24,10 @@ public enum Feature { Picker, Taskbar, Focus, Scrolling }
 public readonly record struct PadFrame(PadKey Buttons, float LT = 0, float RT = 0,
     Vector2 Left = default, Vector2 Right = default)
 {
-    public PadKey ActiveSticks(Profile profile) =>
-        (profile.Left.Outside(Left) ? PadKey.LeftStick : 0) | (profile.Right.Outside(Right) ? PadKey.RightStick : 0);
-    public bool Neutral(Profile profile) => Buttons == 0 && LT <= profile.TriggerUp && RT <= profile.TriggerUp
-        && ActiveSticks(profile) == PadKey.None;
+    public PadKey ActiveSticks(Profile profile, float leftFloor = 0, float rightFloor = 0) =>
+        (profile.Left.Outside(Left, leftFloor) ? PadKey.LeftStick : 0) |
+        (profile.Right.Outside(Right, rightFloor) ? PadKey.RightStick : 0);
+    public bool Released(Profile profile) => Buttons == 0 && LT <= profile.TriggerUp && RT <= profile.TriggerUp;
 }
 
 public static class Pad
@@ -118,18 +118,23 @@ public sealed class StickSettings
         y /= y < 0 ? 1 + CenterY : 1 - CenterY;
         return new(FlipX ? -x : x, FlipY ? -y : y);
     }
-    public bool Outside(Vector2 raw) => Calibrated(raw).LengthSquared() > DeadZone * DeadZone;
-    public float Response(float radius)
+    public bool Outside(Vector2 raw, float floor = 0)
     {
-        float v = Math.Clamp((radius - DeadZone) / (1 - DeadZone), 0, 1);
+        float zone = Math.Max(DeadZone, floor);
+        return Calibrated(raw).LengthSquared() > zone * zone;
+    }
+    public float Response(float radius, float floor = 0)
+    {
+        float zone = Math.Max(DeadZone, floor);
+        float v = Math.Clamp((radius - zone) / (1 - zone), 0, 1);
         return Dynamic ? MathF.Pow(v, Exponent) : v;
     }
-    public Vector2 Direction(Vector2 raw)
+    public Vector2 Direction(Vector2 raw, float floor = 0)
     {
         var delta = Calibrated(raw);
         float length = delta.Length();
-        if (length <= DeadZone) return Vector2.Zero;
-        return delta * (Response(length) / length);
+        if (length <= Math.Max(DeadZone, floor)) return Vector2.Zero;
+        return delta * (Response(length, floor) / length);
     }
 
     public bool Valid() => Speed is >= 100 and <= 16000 && DeadZone is >= 0.01f and <= 0.65f

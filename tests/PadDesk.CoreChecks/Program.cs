@@ -19,6 +19,57 @@ internal static class Program
                 o.Expect("Left+"); m.Step(new(0, .10f), .6); o.Expect("Left-");
                 m.Step(new(0, 0, 1), .7); m.Step(default, .75); o.Expect("Right+", "Right-");
             });
+            var sensitive = new Profile
+            {
+                Left = new() { DeadZone = .01f, Speed = 1500 },
+                Right = new() { DeadZone = .01f, Speed = 3800 }
+            };
+            var rest = new PadFrame(0, Left: new(.0818f, .0075f), Right: new(.0601f, -.0546f));
+            Run("1% dead zones: stable offset arms without idle drift or rewriting settings", (m, o) =>
+            {
+                m.Reset();
+                for (int i = 0; i <= 250; i++) m.Step(rest, i * .004);
+                Assert(!m.WaitingForNeutral && m.BlockedSticks == None && o.X == 0 && o.Y == 0);
+                Assert(m.LeftFloor > .08f && m.RightFloor > .08f && sensitive.Left.DeadZone == .01f);
+                m.Step(rest with { Right = Vector2.UnitX }, 1.01);
+                int x = o.X;
+                Assert(x >= 37);
+                m.Step(rest with { Left = Vector2.UnitY }, 1.02);
+                Assert(o.Y <= -14 && o.X == x);
+                m.Step(rest with { LT = 1 }, 1.03);
+                m.Step(rest, 1.04);
+                o.Expect("Left+", "Left-");
+                m.Reset();
+                m.Step(default, 1.1);
+                Assert(m.LeftFloor == 0 && m.RightFloor == 0);
+                for (int i = 1; i <= 100; i++) m.Step(new(0, Right: new(.06f,0)), 1.1 + i * .004);
+                Assert(o.X > x && m.RightFloor == 0);
+            }, sensitive);
+            Run("Held axis cannot move on reconnect or disable the other axis", (m, o) =>
+            {
+                m.Reset();
+                var held = new PadFrame(0, Left: Vector2.UnitX);
+                for (int i=0; i<100; i++) m.Step(held, i * .01);
+                Assert(m.BlockedSticks == LeftStick && o.X == 0);
+                m.Step(held with { Right = Vector2.UnitY, Buttons = A }, 1);
+                m.Step(held, 1.01);
+                o.Expect("13+", "13-");
+                Assert(o.X == 0 && o.Y < 0);
+                m.Step(default, 1.02);
+                m.Step(held, 1.03);
+                Assert(o.X > 0);
+            }, sensitive);
+            Run("Re-arm after RB and LB with off-centre sticks", (m, o) =>
+            {
+                m.Step(new(RB, Right: Vector2.UnitY), .01);
+                m.Step(new(0, Right: Vector2.UnitY), .02);
+                m.Step(new(LB), .03);
+                m.Step(rest, .04);
+                for (int i=1;i<=100;i++) m.Step(rest,.04+i*.01);
+                Assert(m.BlockedSticks == None && o.X == 0 && o.Y == 0);
+                m.Step(rest with { Right = Vector2.UnitX }, 1.05);
+                Assert(o.X>0);
+            }, sensitive);
             Run("Exact threshold and calibrated travel", (m, o) =>
             {
                 m.Step(new(0, .24f), .1); m.Step(new(0, .12f), .2); o.Expect("Left+", "Left-");
