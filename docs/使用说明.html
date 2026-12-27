@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PadDesk 使用说明</title>
+<style>
+:root{--bg:#f5f6fa;--panel:white;--ink:#19203b;--sub:#565f79;--accent:#454bc7;--edge:#e0e4ef;--tint:#edefff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.8 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{max-width:950px;margin:0 auto;padding:38px 24px 72px}
+header{display:flex;align-items:center;gap:16px;margin-bottom:30px}
+svg{width:56px;height:56px;flex-shrink:0}
+h1,h2,h3,p{margin:0}h1{font-size:29px;letter-spacing:-.5px}h2{font-size:20px;margin-bottom:14px}h3{font-size:16px;margin:18px 0 5px}
+small,p,li{color:var(--sub)}small{font-size:13px}strong{color:var(--ink)}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 22px}a{text-decoration:none;color:var(--accent);font-weight:600}nav a{border-radius:8px;background:var(--tint);padding:5px 13px}
+section{background:var(--panel);border:1px solid var(--edge);padding:24px 28px;margin:16px 0;border-radius:16px;scroll-margin-top:20px}
+ul,ol{padding-left:1.5em;margin:0}li+li{margin-top:7px}
+kbd,code{font-family:Consolas,"Microsoft YaHei UI",monospace;color:var(--accent);background:var(--tint);font-size:.94em;padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}
+table{border-collapse:collapse;text-align:left;width:100%;font-size:14px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--edge)}th{color:var(--sub);font-size:13px}td:first-child{font-weight:600;width:32%}td+td{color:var(--sub)}tr:last-child td{border:0}
+.note{border-left:3px solid var(--accent);padding:8px 14px;background:var(--tint);border-radius:0 8px 8px 0;margin-top:16px}
+footer{display:flex;justify-content:space-between;color:var(--sub);font-size:13px}summary{font-weight:600;cursor:pointer}details+details{margin-top:12px}
+@media(prefers-color-scheme:dark){:root{--bg:#121520;--panel:#1e2333;--ink:#eff2fd;--sub:#bec7db;--edge:#363e51;--tint:#303558;--accent:#b2b6ff}}
+@media(max-width:640px){main{padding:20px 12px}section{padding:18px}h1{font-size:25px}td{padding:9px 4px}td:first-child{width:38%}}
+@media print{nav,footer{display:none}main{padding:0}section{break-inside:avoid}body{background:white;color:black;font-size:12px}}
+</style>
+</head>
+<body><main>
+<header id="top"><svg viewBox="0 0 256 256" aria-hidden="true"><rect rx="56" width="256" height="256" fill="#535adb"/><path d="M31 167C36 114 48 63 85 63C114 63 120 76 163 65C208 55 217 117 223 153C230 201 202 210 174 176L158 158H95L73 184Q31 217 31 167" fill="white"/><path d="M65 114H102M84 95V133" fill="none" stroke="#535adb" stroke-linecap="round" stroke-width="14"/><circle cx="158" cy="124" r="10" fill="#535adb"/><circle cx="182" cy="101" r="10" fill="#535adb"/></svg>
+<div><h1>PadDesk 使用说明</h1><small>Xbox 手柄桌面控制器　·　Windows x64　·　1.0.0</small></div></header>
+<nav><a href="#start">快速开始</a><a href="#keys">默认键位</a><a href="#remap">自定义改键</a><a href="#stick">调节手感</a><a href="#system">常规设置</a><a href="#faq">常见问题</a></nav>
+
+<section id="start"><h2>第一次使用</h2>
+<ol>
+<li>把压缩包解压到固定目录，打开手柄，确保 Windows 蓝牙设置中显示已连接。</li>
+<li>双击 <strong>PadDesk.exe</strong>。程序已包含 .NET 运行时。首次启动会在用户临时目录展开运行组件，可能需要几秒钟。</li>
+<li>松开按键并让两根摇杆回中。控制台显示“已连接”后，轻推左摇杆定位，右摇杆快速跨屏，扣一下 LT 单击。</li>
+<li>随时可用主窗口右上角或托盘菜单的<strong>启用映射</strong>开关。关闭窗口默认留在托盘，右击托盘图标可退出。再次双击 EXE 可找回窗口。</li>
+</ol><p class="note">首次运行默认启用映射。建议先试着移动光标，再测试 LT 和 A，避免在聊天窗口误发消息。软件不会拦截游戏原有的手柄输入。</p>
+</section>
+
+<section id="keys"><h2>默认键位速查</h2>
+<table><thead><tr><th>手柄操作</th><th>电脑动作</th></tr></thead><tbody>
+<tr><td>左摇杆 / 右摇杆</td><td>精细移动 / 快速移动，轻推慢移，满推加速。</td></tr>
+<tr><td>LT / RT</td><td>鼠标左键 / 右键。扣下按住，松开抬起。</td></tr>
+<tr><td>A / B</td><td>Enter 确认 / Esc 取消。</td></tr>
+<tr><td>X / Y</td><td>Backspace 退格 / Space 空格。</td></tr>
+<tr><td>十字键</td><td>键盘方向键，按住可重复。</td></tr>
+<tr><td>View / Menu</td><td>后退 / 前进。分别是中间的双窗口键和三横线键，模拟鼠标两枚侧键。</td></tr>
+<tr><td>L3 / R3</td><td>按下左摇杆聚焦当前应用的输入框。按下右摇杆发送 Alt + Enter。</td></tr>
+<tr><td>按住 LB</td><td>打开系统 Alt + Tab。左摇杆选窗口，松 LB 确认，按 B 取消。轻按 LB 快速切到上一个窗口。</td></tr>
+<tr><td>RB + ← / →</td><td>按住 RB 后按方向键，按任务栏顺序切换运行中的应用。</td></tr>
+<tr><td>RB + ↑ / ↓</td><td>在当前应用的多个窗口之间切换。</td></tr>
+<tr><td>RB + 右摇杆</td><td>上下推以连续滚动。松开 RB 后先让右摇杆回中，再移动光标。</td></tr>
+</tbody></table>
+<p class="note">第三方截图可以直接使用 LT 拖拽。先用自定义快捷键调出 QQ 或微信的截图工具，移到起点，按住 LT 并推摇杆，松开 LT 完成框选。是否需要按 Enter 确认由截图软件决定。</p>
+</section>
+
+<section id="remap"><h2>双向改键</h2>
+<h3>先选手柄按键</h3>
+<p>点控制台的手柄图，或打开“按键映射”中的绑定列表。点“录制键盘”，按下并松开单键或组合键。也可以点下方动作列表，再点“保存绑定”。摇杆中间的按压区域对应 L3、R3，外环和 L、R 标签对应摇杆轴。</p>
+<h3>先选电脑动作</h3>
+<p>打开“按键映射 → 快捷键库”，搜索动作名称或快捷键，例如“复制”“Alt+Enter”“音量”“中键”。选择后按一下手柄按键，或者同时按住两个手柄键再松开。也可以使用两个下拉框直接选择。</p>
+<h3>录制全局快捷键</h3>
+<p>用“新增绑定 → 手动组合”选择 Ctrl、Alt、Shift、Win 和主键。系统或其他应用已注册的快捷键可能无法在录制框直接捕获，手动组合可避免误触发。新建鼠标中键、横向滚轮或自定义截图绑定时，可以选空闲组合，例如 <kbd>RB + A</kbd>。</p>
+<h3>处理冲突与长按</h3>
+<ul>
+<li>同一个手柄输入只能关联一个动作。冲突时可替换或取消，有另一个兼容绑定时可交换。多个输入可以输出同一个动作。</li>
+<li>优先按住组合的前置键。两颗键都已单独绑定时，程序预留 75 毫秒区分单键和组合。超过这段时间，先按的单键可能已经生效。希望完全避免单键误触时，可用没有独立动作的 RB 作为前置键。</li>
+<li>普通键鼠动作跟随按下、保持、释放。方向键和退格默认按 Windows 键盘设置重复。组合键默认不重复，开启重复时只重复最后的主键。</li>
+<li>打开改键弹窗时映射暂停，完成后松开按键、摇杆回中。功能开关可在“增强功能”页独立控制。</li>
+</ul></section>
+
+<section id="stick"><h2>调节移动手感</h2>
+<p>左摇杆默认 1,200 像素/秒，右摇杆 4,000 像素/秒。两根摇杆可分别修改，速度按物理像素计算，不改变电脑原有的鼠标设置。</p>
+<table><thead><tr><th>选项</th><th>调节建议</th></tr></thead><tbody>
+<tr><td>中心死区</td><td>左侧默认 22%，右侧 20%。放手后仍漂移时，先校准，再每次增加 2%。</td></tr>
+<tr><td>曲线指数</td><td>默认 2.0。增大能使小幅操作更慢。关闭动态速度后按线性比例响应。</td></tr>
+<tr><td>平滑时间</td><td>默认 0。若手部轻微抖动可试 10–20 毫秒，更大数值会增加跟手延迟。</td></tr>
+<tr><td>校准中心</td><td>放平手柄并松开摇杆，点击“校准中心”。采样耗时约 1.5 秒。校准时移动过大会保留原设置。</td></tr>
+<tr><td>扳机阈值</td><td>默认达到 24% 按下，回到 12% 释放。按下阈值应高于释放阈值。</td></tr>
+<tr><td>滚轮速度</td><td>默认最高 14 格/秒。实际滚动行数受系统和应用影响。</td></tr>
+</tbody></table></section>
+
+<section id="system"><h2>常规设置与配置文件</h2>
+<ul>
+<li>支持开机启动、自启时静默运行、手动启动显示主窗口、关闭到托盘、记住总开关。开机启动默认关，开启后在当前账户登录时生效。如果移动了 EXE，请从新位置重新开启。</li>
+<li>支持断线重连、连接通知、低电提醒、托盘电量、跟随系统或浅色/深色主题、窗口置顶和位置记忆。</li>
+<li>在“常规设置 → 方案管理”新建、复制、重命名、删除、导入或导出方案。导入会创建新方案，不改动启动和通知偏好。顶部下拉框和托盘菜单均可切换。</li>
+<li>设置自动保存到 <code>%LOCALAPPDATA%\PadDesk\settings.json</code>，保留上一份有效备份。默认只记录错误，可在维护区打开配置与日志目录。</li>
+<li>卸载时先关闭开机启动并退出程序，再删除软件目录。需要保留方案时先导出 JSON，用户设置目录可以单独保留。</li>
+</ul></section>
+
+<section id="faq"><h2>常见问题</h2>
+<details open><summary>为什么电量没有百分比？</summary><p>这款手柄通过 XInput 提供满、中、低、极低四档。程序按实际报告显示，连接后约每 30 秒刷新一次。未知、有线和断开状态分别显示。</p></details>
+<details><summary>为什么按 L3 没有聚焦？</summary><p>仅使用前台应用向 Windows 提供的辅助功能控件。请先打开具体的对话页。密码框、搜索框、只读内容和不明确的候选会被跳过，不会按坐标点击，也不会读取输入值。不同软件版本公开的控件可能不同。</p></details>
+<details><summary>为什么按 RB + 方向键无法切换？</summary><p>优先适配当前 Windows 11 的中英文主任务栏。仅处理能匹配到运行窗口的应用，忽略仅固定的图标。任务栏溢出、第三方任务栏、特殊窗口分组或系统对前台激活的限制可能影响结果。可改用 LB 调用系统窗口选择器。</p></details>
+<details><summary>浏览器前进后退、快捷键或管理员窗口没有响应？</summary><p>应用需要支持鼠标侧键。也可以从快捷键库选择 Alt + ←、Alt + → 或浏览器导航键。软件按普通权限运行，无法保证操作管理员窗口、登录界面或安全桌面。</p></details>
+<details><summary>有连接状态但无法控制光标？</summary><p>检查总开关、按键绑定和当前方案，退出录制或校准，松开所有按键、摇杆回中。程序使用首个连接的 XInput 槽位，一次控制一个手柄。如果同时运行其他手柄映射程序，可能发生重复输入。</p></details>
+</section>
+<footer><span>PadDesk · 本地使用说明</span><a href="#top">返回顶部 ↑</a></footer>
+</main></body></html>

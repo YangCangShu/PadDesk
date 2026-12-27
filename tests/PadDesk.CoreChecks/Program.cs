@@ -1,0 +1,201 @@
+using PadDesk.Core;
+using System.Diagnostics;
+using System.Numerics;
+using static PadDesk.Core.PadKey;
+
+internal static class Program
+{
+    static int passed;
+    static int Main()
+    {
+        try
+        {
+            Run("Neutral gate and complete mouse Down/Hold/Up", (m, o) =>
+            {
+                m.Reset();
+                m.Step(new(A, .8f), 0); m.Step(new(0, .5f), .1);
+                o.Expect(); m.Step(default, .2);
+                m.Step(new(0, .30f), .3); m.Step(new(0, .18f), .4); m.Step(new(0, .15f), .5);
+                o.Expect("Left+"); m.Step(new(0, .10f), .6); o.Expect("Left-");
+                m.Step(new(0, 0, 1), .7); m.Step(default, .75); o.Expect("Right+", "Right-");
+            });
+            Run("Exact threshold and calibrated travel", (m, o) =>
+            {
+                m.Step(new(0, .24f), .1); m.Step(new(0, .12f), .2); o.Expect("Left+", "Left-");
+                var settings = new StickSettings { CenterX = .23f, CenterY = -.15f };
+                Assert(!settings.Outside(new(.23f, -.15f)));
+                Assert(settings.Direction(new(1, -.15f)).X > .9999f && settings.Direction(new(-1, -.15f)).X < -.9999f);
+                settings.FlipY = true;
+                Assert(settings.Direction(new(.23f, 1)).Y < -.9999f);
+            });
+            Run("Separate triggers and safety reset", (m, o) =>
+            {
+                m.Step(new(0, 1, 1), 0.1); m.Step(new(0, 1, 1, Vector2.UnitX), .2);
+                Assert(o.X > 0); m.Reset(); m.Reset();
+                o.Expect("Left+", "Right+", "Right-", "Left-");
+                m.Step(new(A), 1); o.Expect();
+            });
+            Run("Key hold and per-key repeat", (m, o) =>
+            {
+                m.Step(new(A), .2); m.Step(new(A), 1); m.Step(default, 1.2);
+                o.Expect("13+", "13-");
+                m.Step(new(X), 2); m.Step(new(X), 2.51); m.Step(new(X), 2.56); m.Step(default, 2.6);
+                o.Expect("8+", "8+", "8+", "8-");
+            });
+            var profile = new Profile();
+            var chord = new Profile();
+            chord.Bindings.Add(new(A | B, Output.Key(17, 67)));
+            Run("Chord with both standalone bindings and staggered presses", (m, o) =>
+            {
+                m.Step(new(A), .1); m.Step(new(A | B), .145); m.Step(new(B), .20); m.Step(default, .25);
+                o.Expect("17+", "67+", "67-", "17-");
+                m.Step(new(B), .3); m.Step(default, .32); o.Expect("27+", "27-");
+                m.Step(new(A), .4); m.Step(new(A), .48); o.Expect("13+"); m.Step(default, .6); o.Expect("13-");
+                m.Step(new(B), .7); m.Reset(); o.Expect();
+            }, chord);
+            Remap.Apply(profile, A, new(A, Output.Key(18, 65)), CollisionChoice.Replace);
+            Remap.Apply(profile, B, new(B, Output.Key(18, 66)), CollisionChoice.Replace);
+            Run("Shared modifiers release once, including on reset", (m, o) =>
+            {
+                m.Step(new(A), 0.1); m.Step(new(A | B), .2); m.Step(new(B), .3); m.Reset();
+                o.Expect("18+", "65+", "66+", "65-", "66-", "18-");
+            }, profile);
+            Run("LB selection and B cancel", (m, o) =>
+            {
+                m.Step(new(LB | B), .01); m.Step(new(LB), .03); m.Step(default, .05); o.Expect();
+                m.Step(new(LB), .1); m.Step(new(LB, Left: Vector2.UnitX), .32);
+                m.Step(new(LB | B, Left: Vector2.UnitX), .4); m.Step(new(B), .5); m.Step(default, .55);
+                Assert(o.X == 0); o.Expect("18+", "9+", "9-", "39+", "39-", "27+", "27-", "18-");
+                m.Step(new(LB), .6); m.Step(default, .7); o.Expect("18+", "9+", "9-", "18-");
+                m.Step(new(LB), .8); m.Reset(); o.Expect("18+", "9+", "9-", "27+", "27-", "18-");
+            });
+            Run("RB combinations suppress underlying actions until release", (m, o) =>
+            {
+                m.Step(new(RB), .1); m.Step(new(RB | Left), .2); m.Step(new(Left), .3); m.Step(default, .4);
+                m.Step(new(RB | Up), .5); m.Step(new(RB), .6); m.Step(new(RB | Down), .7); m.Step(default, .8);
+                m.Step(new(Left), .9); m.Step(default, 1);
+                o.Expect("PreviousApp", "PreviousWindow", "NextWindow", "37+", "37-");
+            });
+            Run("Dynamic scroll returns to neutral before pointer resumes", (m, o) =>
+            {
+                for (int i = 1; i <= 250; i++) m.Step(new(RB, Right: Vector2.UnitY), i * .004);
+                Assert(o.Wheels is 13 or 14 && o.Y == 0);
+                m.Step(new(0, Right: Vector2.UnitY), 1.04); Assert(o.Y == 0);
+                m.Step(default, 1.05); m.Step(new(0, Right: Vector2.UnitY), 1.06); Assert(o.Y < 0);
+            });
+            Run("One second full right stick and diagonal cap", (m, o) =>
+            {
+                for (int i = 1; i <= 250; i++) m.Step(new(0, Right: Vector2.UnitX), i * .004);
+                Assert(o.X is 3999 or 4000); int original = o.X;
+                for (int i = 1; i <= 250; i++) m.Step(new(0, Left: Vector2.One, Right: Vector2.One), 1 + i * .004);
+                Assert(Math.Abs(Math.Sqrt(Math.Pow(o.X - original, 2) + Math.Pow(o.Y, 2)) - 4000) < 3);
+            });
+            Run("Dead zone, subpixel accumulation and opposite axis", (m, o) =>
+            {
+                for (int i = 1; i <= 500; i++) m.Step(new(0, Left: new(.15f, .15f)), i * .004);
+                Assert(o.X == 0 && o.Y == 0);
+                for (int i = 1; i <= 500; i++) m.Step(new(0, Left: new(.26f, 0)), 2 + i * .004);
+                Assert(o.X is >= 5 and <= 7 && o.Y == 0);
+            });
+            Run("Feature switches and remapped analog axis", (m, o) =>
+            {
+                m.Step(new(L3 | LB), .1); m.Step(default, .2); o.Expect();
+                m.Step(new(RB | Right), .3); m.Step(default, .4); o.Expect("39+", "39-");
+                m.Step(new(RB, Right: Vector2.UnitY), .44); Assert(o.Y < 0);
+            }, new Profile { Disabled = [Feature.Focus, Feature.Picker, Feature.Taskbar, Feature.Scrolling] });
+            Run("100k randomized input transitions without stuck outputs", (m, o) =>
+            {
+                var random = new Random(138);
+                for (int i = 1; i <= 100000; i++)
+                {
+                    var key = (PadKey)random.Next(65536);
+                    m.Step(new(key, random.NextSingle(), random.NextSingle()), .004 * i);
+                    if (i % 137 == 0) { m.Reset(); Assert(o.Held.Count == 0); m.Step(default, .004 * i); }
+                    o.Log.Clear();
+                }
+            });
+            TestStorage();
+            Bench();
+            Console.WriteLine($"PASS: {passed} scenarios");
+            return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+    static void TestStorage()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PadDeskCoreTest-" + Guid.NewGuid().ToString("N"));
+        var store = new SettingsStore(directory);
+        var s = new Settings();
+        try
+        {
+            store.Save(s); s.Current.Left.Speed = 2200; store.Save(s);
+            Assert(store.Load(out var warning).Current.Left.Speed == 2200 && warning == null);
+            File.WriteAllText(store.FileName, "bad data");
+            Assert(store.Load(out warning).Current.Left.Speed == 1200 && warning != null);
+            var export = Path.Combine(directory, "test.json");
+            SettingsStore.Export(export, s.Current);
+            var p = SettingsStore.Import(export);
+            Assert(p.Left.Speed == 2200 && p.Bindings.Count == 22);
+            var a = p.Bindings.Single(r => r.Source == A);
+            Remap.Apply(p, A, a with { Source = B }, CollisionChoice.Swap);
+            Assert(p.Bindings.Single(r => r.Source == A).Target.SameAs(Output.Key(27)));
+            Assert(p.Bindings.Single(r => r.Source == B).Target.SameAs(Output.Key(13)));
+            Remap.Apply(p, B, a, CollisionChoice.Cancel); Assert(p.Bindings.Count == 22);
+            Remap.Apply(p, B, a, CollisionChoice.Replace); Assert(p.Bindings.Count == 21);
+            p.Bindings.Add(new(A, Output.Key(8)));
+            try { p.Verify(); throw new Exception("Double-source mapping allowed"); }
+            catch (InvalidDataException) { }
+            passed++;
+            Console.WriteLine("PASS  Atomic backup, damaged JSON, round-trip, remap swap/replace/cancel");
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+    static void Bench()
+    {
+        var m = new Mapper(new(), new Sink()); m.Step(default, 0);
+        var samples = new double[100000];
+        var frame = new PadFrame(0, Right: new(.81f, .37f));
+        for (int i = 1; i <= 100000; i++) m.Step(frame, i * .004);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < samples.Length; i++)
+        {
+            long t = Stopwatch.GetTimestamp();
+            m.Step(frame, 401 + .004 * i);
+            samples[i] = Stopwatch.GetElapsedTime(t).TotalMicroseconds;
+        }
+        long allocations = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Array.Sort(samples);
+        Console.WriteLine($"BENCH pure mapping + fake output, p95: {samples[95000]:F2} us, allocations: {allocations} bytes/100k samples");
+        Assert(allocations < 1024 && samples[95000] < 8000);
+        ++passed;
+    }
+    static void Run(string name, Action<Mapper, Sink> test, Profile? p = null)
+    {
+        var sink = new Sink(); var m = new Mapper(p ?? new(), sink); m.Step(default, 0);
+        test(m, sink); m.Reset(); Assert(sink.Held.Count == 0);
+        Console.WriteLine("PASS  " + name); ++passed;
+    }
+    static void Assert(bool condition) { if (!condition) throw new Exception("Assertion failed"); }
+    sealed class Sink : IOutput
+    {
+        public readonly List<string> Log = [];
+        public readonly HashSet<string> Held = [];
+        public int X, Y, Wheels;
+        public void Expect(params string[] expected)
+        {
+            if (!Log.SequenceEqual(expected)) throw new Exception($"Expected [{string.Join(", ", expected)}], actual [{string.Join(", ", Log)}]");
+            Log.Clear();
+        }
+        void Push(string value, bool down)
+        {
+            if (down) Held.Add(value);
+            else if (!Held.Remove(value)) throw new Exception("Orphan release " + value);
+            Log.Add(value + (down ? "+" : "-"));
+        }
+        public void Key(int vk, bool down) => Push(vk.ToString(), down);
+        public void Mouse(MouseKey key, bool down) => Push(key.ToString(), down);
+        public void Desktop(ActionKind kind) => Log.Add(kind.ToString());
+        public void Move(int x, int y) { X += x; Y += y; }
+        public void Wheel(int steps, bool horizontal) => Wheels += steps;
+    }
+}

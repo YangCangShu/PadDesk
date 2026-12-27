@@ -1,0 +1,320 @@
+using System.Numerics;
+
+namespace PadDesk.Core;
+
+public interface IOutput
+{
+    void Key(int vk, bool down);
+    void Mouse(MouseKey button, bool down);
+    void Move(int x, int y);
+    void Wheel(int steps, bool horizontal);
+    void Desktop(ActionKind kind);
+}
+
+public readonly record struct RepeatTiming(double Delay = .5, double Interval = .04);
+
+/// <summary>Single-threaded, time-based evaluator. No OS calls or per-frame allocations.</summary>
+public sealed class Mapper
+{
+    sealed class Rule(Mapping map)
+    {
+        public readonly PadKey Mask = map.Source;
+        public readonly Output Target = map.Target;
+        public bool Active;
+        public bool Want;
+        public bool Defer;
+        public bool Pending;
+        public double Due;
+        public double Next;
+        public readonly bool IsCombo = Pad.Count(map.Source) > 1;
+    }
+    readonly Rule[] rules;
+    readonly Rule[] axes;
+    readonly Profile profile;
+    readonly IOutput output;
+    readonly RepeatTiming repeat;
+    readonly int[] held = new int[264];
+    readonly int[] releaseOrder = new int[264];
+    int heldCount;
+    PadKey consumed, axisBlocked;
+    double lastTime = double.NaN;
+    Vector2 filteredL, filteredR;
+    double xRest, yRest, scrollRest;
+    int dir;
+    double nextNav;
+    bool pickerCancelled;
+    Rule? picker;
+    PadKey lastL, lastR;
+    public bool WaitingForNeutral { get; private set; } = true;
+    public bool Selecting => picker != null && !pickerCancelled;
+    public PadKey Buttons { get; private set; }
+
+    public Mapper(Profile profile, IOutput output, RepeatTiming? repeat = null)
+    {
+        profile.Verify();
+        this.profile = profile;
+        this.output = output;
+        this.repeat = repeat ?? new RepeatTiming(.5, .04);
+        var items = profile.Bindings.Where(profile.Active).OrderByDescending(b => Pad.Count(b.Source))
+            .ThenBy(b => (uint)b.Source).Select(b => new Rule(b)).ToArray();
+        rules = items.Where(i => !i.Target.IsAxis).ToArray();
+        axes = items.Where(i => i.Target.IsAxis).ToArray();
+        // An unbound modifier (RB in the stock layout) doesn't delay a normal key.
+        // When both keys have their own bindings, allow a short chord window in either order.
+        var singles = rules.Where(r => !r.IsCombo).Aggregate(PadKey.None, (mask, r) => mask | r.Mask);
+        foreach (var r in rules.Where(r => !r.IsCombo))
+            r.Defer = rules.Any(c => c.IsCombo && (c.Mask & r.Mask) != 0 && (singles & c.Mask) == c.Mask)
+                || axes.Any(c => c.IsCombo && (c.Mask & r.Mask) != 0);
+    }
+
+    public static PadKey ReadButtons(in PadFrame data, PadKey previous, Profile p)
+    {
+        var buttons = data.Buttons & (Pad.Physical & ~Pad.Triggers);
+        if ((previous & PadKey.LT) != 0 ? data.LT > p.TriggerUp : data.LT >= p.TriggerDown) buttons |= PadKey.LT;
+        if ((previous & PadKey.RT) != 0 ? data.RT > p.TriggerUp : data.RT >= p.TriggerDown) buttons |= PadKey.RT;
+        return buttons;
+    }
+
+    void Send(int code, bool down)
+    {
+        if (code > 256) output.Mouse((MouseKey)(code - 256), down);
+        else output.Key(code, down);
+    }
+    void Press(int code)
+    {
+        if (held[code]++ != 0) return;
+        releaseOrder[heldCount++] = code;
+        Send(code, true);
+    }
+    void Release(int code)
+    {
+        if (held[code] == 0 || --held[code] != 0) return;
+        for (int i = heldCount - 1; i >= 0; --i)
+        {
+            if (releaseOrder[i] != code) continue;
+            Array.Copy(releaseOrder, i + 1, releaseOrder, i, heldCount - i - 1);
+            --heldCount;
+            break;
+        }
+        Send(code, false);
+    }
+    void Tap(int code) { Press(code); Release(code); }
+
+    void CancelPicker()
+    {
+        if (!Selecting) return;
+        Tap(0x1B);
+        Release(0x12);
+        pickerCancelled = true;
+        axisBlocked |= PadKey.LeftStick;
+        dir = 0;
+    }
+    void Start(Rule r, double time)
+    {
+        r.Active = true;
+        r.Next = time + repeat.Delay;
+        var target = r.Target;
+        switch (target.Kind)
+        {
+            case ActionKind.Keys:
+                foreach (int vk in target.Keys) Press(vk);
+                break;
+            case ActionKind.Mouse: Press(256 + target.Value); break;
+            case ActionKind.Wheel:
+            case ActionKind.HorizontalWheel:
+                output.Wheel(target.Value, target.Kind == ActionKind.HorizontalWheel); break;
+            case ActionKind.WindowPicker:
+                if (picker != null) break;
+                picker = r;
+                pickerCancelled = false;
+                dir = 0;
+                Press(0x12);
+                Tap(0x09);
+                nextNav = time + .12;
+                break;
+            default: output.Desktop(target.Kind); break;
+        }
+    }
+    void Stop(Rule r)
+    {
+        r.Active = false;
+        var target = r.Target;
+        switch (target.Kind)
+        {
+            case ActionKind.Keys:
+                for (int i = target.Keys.Length - 1; i >= 0; i--) Release(target.Keys[i]);
+                break;
+            case ActionKind.Mouse: Release(256 + target.Value); break;
+            case ActionKind.WindowPicker when picker == r:
+                if (!pickerCancelled) Release(0x12);
+                axisBlocked |= PadKey.LeftStick;
+                picker = null;
+                dir = 0;
+                break;
+        }
+    }
+    void Repeat(Rule r, double now)
+    {
+        if (!r.Target.Repeat || r.Next > now) return;
+        r.Next = now + repeat.Interval;
+        if (r.Target.Kind == ActionKind.Keys) output.Key(r.Target.Keys[^1], true);
+        if (r.Target.Kind is ActionKind.Wheel or ActionKind.HorizontalWheel)
+            output.Wheel(r.Target.Value, r.Target.Kind == ActionKind.HorizontalWheel);
+    }
+
+    public void Reset()
+    {
+        CancelPicker();
+        while (heldCount > 0)
+        {
+            int code = releaseOrder[--heldCount];
+            held[code] = 0;
+            Send(code, false);
+        }
+        foreach (var rule in rules) rule.Active = rule.Want = rule.Pending = false;
+        consumed = Buttons = axisBlocked = lastL = lastR = 0;
+        filteredL = filteredR = default;
+        xRest = yRest = scrollRest = 0;
+        lastTime = double.NaN;
+        picker = null;
+        pickerCancelled = false;
+        WaitingForNeutral = true;
+    }
+
+    // A chord owns both inputs until each is released. Releasing RB first must not emit a stray arrow.
+    public void Step(in PadFrame frame, double now)
+    {
+        double dt = double.IsNaN(lastTime) ? 0 : Math.Clamp(now - lastTime, 0, .04);
+        lastTime = now;
+        var previous = Buttons;
+        Buttons = ReadButtons(frame, previous, profile);
+        if (WaitingForNeutral)
+        {
+            if (frame.Neutral(profile)) WaitingForNeutral = false;
+            return;
+        }
+
+        var down = Buttons;
+        consumed &= down;
+        var activeSticks = frame.ActiveSticks(profile);
+        axisBlocked &= activeSticks;
+        if (picker != null && (down & PadKey.B) != 0 && (previous & PadKey.B) == 0 && (picker.Mask & PadKey.B) == 0)
+        {
+            CancelPicker();
+            consumed |= PadKey.B;
+        }
+        var chosen = PadKey.None;
+        foreach (var axis in axes)
+            if (axis.IsCombo && ((down | activeSticks) & axis.Mask) == axis.Mask)
+                consumed |= axis.Mask & Pad.Physical;
+        foreach (var r in rules)
+        {
+            r.Want = (down & r.Mask) == r.Mask && (r.Mask & chosen) == 0 && (r.IsCombo || (consumed & r.Mask) == 0);
+            if (!r.Want) continue;
+            if (r.IsCombo) consumed |= r.Mask;
+            chosen |= r.Mask;
+        }
+        foreach (var r in rules)
+        {
+            if (!r.Defer || r.Active) continue;
+            if (r.Want)
+            {
+                if (!r.Pending) { r.Due = now + .075; r.Pending = true; }
+                if (now < r.Due) r.Want = false;
+                else r.Pending = false;
+            }
+            else if (r.Pending)
+            {
+                r.Pending = false;
+                // A short standalone tap must still produce a complete press/release pair.
+                if ((down & r.Mask) == 0 && picker == null) { Start(r, now); Stop(r); }
+            }
+        }
+        // The picker is modal. Do not send unrelated keyboard commands through a held Alt key.
+        Rule? selecting = null;
+        foreach (var r in rules)
+            if (r.Want && r.Target.Kind == ActionKind.WindowPicker) { selecting = r; break; }
+        if (selecting != null)
+        {
+            consumed |= down & ~selecting.Mask;
+            if (picker == null && (down & PadKey.B) != 0 && (selecting.Mask & PadKey.B) == 0)
+            {
+                // Simultaneous LB+B means cancel before the switcher is shown.
+                consumed |= selecting.Mask;
+                selecting.Want = false;
+            }
+            foreach (var r in rules) if (r != selecting) r.Want = r.Pending = false;
+        }
+        foreach (var r in rules) if (r.Active && !r.Want) Stop(r);
+        foreach (var r in rules)
+        {
+            if (!r.Want) continue;
+            if (!r.Active) Start(r, now);
+            else Repeat(r, now);
+        }
+        if (Selecting) Navigate(frame.Left, now);
+        var motion = ResolveAxis(PadKey.LeftStick, frame.Left, profile.Left, ref filteredL, ref lastL, dt)
+            + ResolveAxis(PadKey.RightStick, frame.Right, profile.Right, ref filteredR, ref lastR, dt);
+        if (motion == Vector2.Zero)
+        {
+            xRest = yRest = 0;
+            return;
+        }
+        float cap = Math.Max(profile.Left.Speed, profile.Right.Speed);
+        if (motion.LengthSquared() > cap * cap) motion = Vector2.Normalize(motion) * cap;
+        xRest += motion.X * dt;
+        yRest -= motion.Y * dt;
+        int dx = (int)xRest, dy = (int)yRest;
+        if (dx != 0 || dy != 0)
+        {
+            xRest -= dx; yRest -= dy;
+            output.Move(dx, dy);
+        }
+    }
+    Vector2 ResolveAxis(PadKey axis, Vector2 raw, StickSettings settings, ref Vector2 smooth, ref PadKey last, double dt)
+    {
+        Rule? use = null;
+        foreach (var r in axes)
+            if ((r.Mask & axis) != 0 && (r.Mask & (Buttons | axis)) == r.Mask) { use = r; break; }
+        var mask = use?.Mask ?? PadKey.None;
+        if (mask != last)
+        {
+            if (Pad.Count(last) > 1 && settings.Outside(raw)) axisBlocked |= axis;
+            smooth = default;
+            if (Pad.Count(last) > 1 || Pad.Count(mask) > 1) scrollRest = 0;
+            last = mask;
+        }
+        if (use == null || (axisBlocked & axis) != 0 || picker != null)
+        {
+            smooth = default;
+            return default;
+        }
+        var input = settings.Direction(raw);
+        if (input == Vector2.Zero)
+        {
+            if (use.Target.Kind == ActionKind.Scroll) scrollRest = 0;
+            smooth = default;
+            return default;
+        }
+        smooth = settings.SmoothingMs == 0 ? input :
+            Vector2.Lerp(smooth, input, 1f - MathF.Exp((float)(-1000 * dt / settings.SmoothingMs)));
+        if (use.Target.Kind == ActionKind.Pointer) return smooth * settings.Speed;
+        if (smooth.Y * scrollRest < 0) scrollRest = 0;
+        scrollRest += smooth.Y * profile.WheelSpeed * dt;
+        int steps = (int)scrollRest;
+        if (steps != 0) { output.Wheel(steps, false); scrollRest -= steps; }
+        return default;
+    }
+
+    void Navigate(Vector2 left, double now)
+    {
+        var v = profile.Left.Calibrated(left);
+        if (v.LengthSquared() < .10f) { dir = 0; return; }
+        if (v.LengthSquared() < .28f) return;
+        int newDir = Math.Abs(v.X) >= Math.Abs(v.Y) ? (v.X > 0 ? 39 : 37) : (v.Y > 0 ? 38 : 40);
+        if (now < nextNav && (dir == newDir || dir == 0)) return;
+        Tap(newDir);
+        nextNav = now + (dir == newDir ? .14 : .36);
+        dir = newDir;
+    }
+}

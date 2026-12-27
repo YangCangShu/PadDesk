@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/PadDesk.Core/PadDesk.Core.csproj" />
+  <Project Path="src/PadDesk/PadDesk.csproj" />
+  <Project Path="tests/PadDesk.CoreChecks/PadDesk.CoreChecks.csproj" />
+  <Project Path="tests/PadDesk.Checks/PadDesk.Checks.csproj" />
+</Solution>
